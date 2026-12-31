@@ -1,88 +1,133 @@
 import SwiftUI
 
+let tiseenBG = Color(red: 0.03, green: 0.07, blue: 0.05)
+
 struct ContentView: View {
     @State private var matches: [MatchItem] = []
     @State private var loading = true
-    @State private var selectedLeague: League? = nil
-    @State private var search = ""
-
-    private var filtered: [MatchItem] {
-        matches.filter { m in
-            (selectedLeague == nil || m.league == selectedLeague) &&
-            (search.isEmpty || m.homeName.localizedCaseInsensitiveContains(search)
-                             || m.awayName.localizedCaseInsensitiveContains(search))
-        }
-    }
-    private var live: [MatchItem] { filtered.filter(\.isLive) }
-    private var rest: [MatchItem] { filtered.filter { !$0.isLive } }
+    @State private var dayOffset = 0
+    @State private var favoriteVersion = 0
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Color(red: 0.03, green: 0.07, blue: 0.05).ignoresSafeArea()
-                if loading {
-                    ProgressView("جارٍ جلب المباريات…").tint(.green)
-                } else if filtered.isEmpty {
-                    ContentUnavailableView("لا مباريات اليوم",
-                        systemImage: "soccerball",
-                        description: Text("اسحب للأسفل للتحديث"))
-                } else {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            leagueChips
-                            if !live.isEmpty {
-                                sectionTitle("🔴 مباشرة الآن")
-                                ForEach(live) { matchCard($0) }
-                            }
-                            sectionTitle("مباريات اليوم — بتوقيت بغداد")
-                            ForEach(rest) { matchCard($0) }
-                        }
-                        .padding()
-                    }
-                    .refreshable { await load() }
-                }
-            }
-            .navigationTitle("تسعين ⚽")
-            .searchable(text: $search, prompt: "ابحث عن فريق")
-            .toolbar {
-                Button { Task { await load() } } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
+        TabView {
+            MatchesTab(matches: matches, loading: loading, dayOffset: $dayOffset,
+                       favoriteVersion: $favoriteVersion) { await load() }
+                .tabItem { Label("المباريات", systemImage: "soccerball") }
+            LiveTab(matches: matches.filter(\.isLive), loading: loading)
+                .tabItem { Label("مباشرة", systemImage: "dot.radiowaves.left.and.right") }
+                .badge(matches.filter(\.isLive).count)
+            StandingsTab()
+                .tabItem { Label("الترتيب", systemImage: "list.number") }
+            FavoritesTab(matches: matches, favoriteVersion: $favoriteVersion)
+                .tabItem { Label("المفضلة", systemImage: "star.fill") }
         }
+        .tint(.green)
         .task {
             await load()
-            // تحديث تلقائي كل 30 ثانية للنتائج المباشرة
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 await load(silent: true)
             }
         }
+        .onChange(of: dayOffset) { _, _ in Task { await load() } }
     }
 
     private func load(silent: Bool = false) async {
         if !silent { loading = true }
-        matches = await ESPNService.fetchToday()
+        matches = await ESPNService.fetchMatches(dayOffset: dayOffset)
         loading = false
+    }
+}
+
+// MARK: - تبويب المباريات
+
+struct MatchesTab: View {
+    let matches: [MatchItem]
+    let loading: Bool
+    @Binding var dayOffset: Int
+    @Binding var favoriteVersion: Int
+    let reload: () async -> Void
+    @State private var selectedLeague: League? = nil
+    @State private var search = ""
+
+    private var filtered: [MatchItem] {
+        _ = favoriteVersion
+        return matches.filter { m in
+            (selectedLeague == nil || m.league == selectedLeague) &&
+            (search.isEmpty || m.homeAr.contains(search) || m.awayAr.contains(search)
+             || m.homeName.localizedCaseInsensitiveContains(search)
+             || m.awayName.localizedCaseInsensitiveContains(search))
+        }
+    }
+    private var live: [MatchItem] { filtered.filter(\.isLive) }
+    private var upcoming: [MatchItem] { filtered.filter { $0.state == "pre" } }
+    private var finished: [MatchItem] { filtered.filter(\.isFinished) }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                tiseenBG.ignoresSafeArea()
+                if loading && matches.isEmpty {
+                    ProgressView("جارٍ جلب المباريات…").tint(.green)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            dayPicker
+                            leagueChips
+                            if filtered.isEmpty {
+                                ContentUnavailableView("لا مباريات", systemImage: "soccerball",
+                                    description: Text("جرّب يوماً آخر أو اسحب للتحديث"))
+                                    .padding(.top, 40)
+                            }
+                            if !live.isEmpty {
+                                sectionTitle("🔴 مباشرة الآن")
+                                ForEach(live) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
+                            }
+                            if !upcoming.isEmpty {
+                                sectionTitle("القادمة — بتوقيت بغداد")
+                                ForEach(upcoming) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
+                            }
+                            if !finished.isEmpty {
+                                sectionTitle("انتهت")
+                                ForEach(finished) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
+                            }
+                        }
+                        .padding()
+                    }
+                    .refreshable { await reload() }
+                }
+            }
+            .navigationTitle("تسعين ⚽")
+            .searchable(text: $search, prompt: "ابحث عن فريق")
+            .toolbar {
+                Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }
+            }
+        }
+    }
+
+    private var dayPicker: some View {
+        Picker("اليوم", selection: $dayOffset) {
+            Text("أمس").tag(-1)
+            Text("اليوم").tag(0)
+            Text("باجر").tag(1)
+        }
+        .pickerStyle(.segmented)
     }
 
     private var leagueChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(title: "الكل", selected: selectedLeague == nil) { selectedLeague = nil }
+                chip("الكل", selectedLeague == nil) { selectedLeague = nil }
                 ForEach(League.all) { league in
-                    chip(title: league.nameAr, selected: selectedLeague == league) {
-                        selectedLeague = league
-                    }
+                    chip(league.nameAr, selectedLeague == league) { selectedLeague = league }
                 }
             }
         }
     }
 
-    private func chip(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func chip(_ title: String, _ selected: Bool, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.subheadline.bold())
+            Text(title).font(.subheadline.bold())
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(selected ? Color.green : Color.white.opacity(0.08), in: Capsule())
                 .foregroundStyle(selected ? .black : .white)
@@ -92,43 +137,255 @@ struct ContentView: View {
     private func sectionTitle(_ t: String) -> some View {
         Text(t).font(.headline).foregroundStyle(.green)
     }
+}
 
-    private func matchCard(_ m: MatchItem) -> some View {
-        NavigationLink { MatchDetailView(match: m) } label: {
-            VStack(spacing: 10) {
-                HStack {
-                    Text(m.league.nameAr).font(.caption).foregroundStyle(.secondary)
-                    Spacer()
-                    if m.isLive {
-                        Text("🔴 \(m.clock)").font(.caption.bold()).foregroundStyle(.red)
-                    } else if m.isFinished {
-                        Text("انتهت").font(.caption).foregroundStyle(.secondary)
-                    } else {
-                        Text(m.kickoffBaghdad).font(.caption.bold()).foregroundStyle(.green)
+// MARK: - تبويب مباشرة
+
+struct LiveTab: View {
+    let matches: [MatchItem]
+    let loading: Bool
+    @State private var favoriteVersion = 0
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                tiseenBG.ignoresSafeArea()
+                if matches.isEmpty {
+                    ContentUnavailableView("لا مباريات مباشرة الآن",
+                        systemImage: "dot.radiowaves.left.and.right",
+                        description: Text("تظهر هنا المباريات الجارية وتتحدث كل 30 ثانية"))
+                } else {
+                    ScrollView {
+                        VStack(spacing: 14) {
+                            ForEach(matches) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
+                        }
+                        .padding()
                     }
                 }
+            }
+            .navigationTitle("مباشرة 🔴")
+        }
+    }
+}
+
+// MARK: - تبويب الترتيب
+
+struct StandingsTab: View {
+    @State private var league: League = League.all[1]   // الإسباني افتراضياً
+    @State private var rows: [StandingRow] = []
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                tiseenBG.ignoresSafeArea()
+                VStack(spacing: 12) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(League.all) { item in
+                                Button(item.nameAr) { league = item }
+                                    .font(.subheadline.bold())
+                                    .padding(.horizontal, 14).padding(.vertical, 8)
+                                    .background(league == item ? Color.green : Color.white.opacity(0.08),
+                                                in: Capsule())
+                                    .foregroundStyle(league == item ? .black : .white)
+                            }
+                        }
+                        .padding(.horizontal)
+                    }
+                    if loading {
+                        ProgressView("جارٍ جلب الترتيب…").tint(.green)
+                        Spacer()
+                    } else if rows.isEmpty {
+                        ContentUnavailableView("الترتيب غير متاح", systemImage: "list.number",
+                            description: Text("قد لا يكون لهذه البطولة جدول ترتيب"))
+                        Spacer()
+                    } else {
+                        ScrollView {
+                            VStack(spacing: 0) {
+                                headerRow
+                                ForEach(rows) { row in standingRow(row) }
+                            }
+                            .padding(.horizontal)
+                        }
+                        .refreshable { await load() }
+                    }
+                }
+                .padding(.top)
+            }
+            .navigationTitle("الترتيب")
+        }
+        .task { await load() }
+        .onChange(of: league) { _, _ in Task { await load() } }
+    }
+
+    private func load() async {
+        loading = true
+        rows = await ESPNService.fetchStandings(league: league)
+        loading = false
+    }
+
+    private var headerRow: some View {
+        HStack(spacing: 4) {
+            Text("#").frame(width: 26)
+            Text("الفريق").frame(maxWidth: .infinity, alignment: .leading)
+            Text("لعب").frame(width: 36)
+            Text("ف").frame(width: 26)
+            Text("ت").frame(width: 26)
+            Text("خ").frame(width: 26)
+            Text("±").frame(width: 36)
+            Text("نقاط").frame(width: 42)
+        }
+        .font(.caption.bold()).foregroundStyle(.secondary)
+        .padding(.vertical, 8)
+    }
+
+    private func standingRow(_ row: StandingRow) -> some View {
+        HStack(spacing: 4) {
+            Text("\(row.rank)").frame(width: 26)
+                .foregroundStyle(row.rank <= 4 ? .green : .primary).bold()
+            AsyncImage(url: row.logo) { $0.resizable().scaledToFit() } placeholder: {
+                Image(systemName: "shield.fill").foregroundStyle(.green)
+            }
+            .frame(width: 24, height: 24)
+            Text(row.teamAr).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            Text(row.played).frame(width: 36)
+            Text(row.wins).frame(width: 26)
+            Text(row.draws).frame(width: 26)
+            Text(row.losses).frame(width: 26)
+            Text(row.goalDiff).frame(width: 36)
+            Text(row.points).frame(width: 42).bold().foregroundStyle(.green)
+        }
+        .font(.subheadline.monospacedDigit())
+        .padding(.vertical, 7)
+        .background(row.rank % 2 == 0 ? Color.white.opacity(0.04) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// MARK: - تبويب المفضلة
+
+struct FavoritesTab: View {
+    let matches: [MatchItem]
+    @Binding var favoriteVersion: Int
+    private var favoriteMatches: [MatchItem] {
+        _ = favoriteVersion
+        return matches.filter { Favorites.isFavorite($0) }
+    }
+    private var teams: [String] {
+        _ = favoriteVersion
+        return Favorites.teamNames.sorted()
+    }
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                tiseenBG.ignoresSafeArea()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if teams.isEmpty {
+                            ContentUnavailableView("لا فرق مفضلة بعد", systemImage: "star",
+                                description: Text("اضغط النجمة على أي مباراة لإضافة فريقك"))
+                                .padding(.top, 40)
+                        } else {
+                            Text("فرقك").font(.headline).foregroundStyle(.green)
+                            ForEach(teams, id: \.self) { team in
+                                HStack {
+                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                    Text(TeamNames.arabic(team)).bold()
+                                    Spacer()
+                                    Button("إزالة") {
+                                        Favorites.toggle(team: team)
+                                        favoriteVersion += 1
+                                    }
+                                    .font(.caption).foregroundStyle(.red)
+                                }
+                                .padding()
+                                .background(Color.white.opacity(0.06),
+                                            in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            Text("مبارياتهم").font(.headline).foregroundStyle(.green)
+                            if favoriteMatches.isEmpty {
+                                Text("لا مباريات لفرقك في هذا اليوم")
+                                    .foregroundStyle(.secondary)
+                            }
+                            ForEach(favoriteMatches) {
+                                MatchCard(match: $0, favoriteVersion: $favoriteVersion)
+                            }
+                        }
+                    }
+                    .padding()
+                }
+            }
+            .navigationTitle("المفضلة ⭐")
+        }
+    }
+}
+
+// MARK: - بطاقة مباراة
+
+struct MatchCard: View {
+    let match: MatchItem
+    @Binding var favoriteVersion: Int
+
+    var body: some View {
+        NavigationLink { MatchDetailView(match: match) } label: {
+            VStack(spacing: 10) {
                 HStack {
-                    teamView(name: m.homeName, logo: m.homeLogo)
+                    Text(match.league.nameAr).font(.caption).foregroundStyle(.secondary)
                     Spacer()
-                    Text(m.state == "pre" ? "ضد" : "\(m.homeScore) - \(m.awayScore)")
+                    if match.isLive {
+                        Text("🔴 \(match.clock)").font(.caption.bold()).foregroundStyle(.red)
+                    } else if match.isFinished {
+                        Text("انتهت").font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        Text(match.kickoffBaghdad).font(.caption.bold()).foregroundStyle(.green)
+                    }
+                    favoriteButton
+                }
+                HStack {
+                    teamView(name: match.homeAr, logo: match.homeLogo)
+                    Spacer()
+                    Text(match.state == "pre" ? "ضد" : "\(match.homeScore) - \(match.awayScore)")
                         .font(.title2.bold().monospacedDigit())
                     Spacer()
-                    teamView(name: m.awayName, logo: m.awayLogo)
+                    teamView(name: match.awayAr, logo: match.awayLogo)
+                }
+                if !match.scorers.isEmpty {
+                    Text("⚽ " + match.scorers.joined(separator: "، "))
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
             }
             .padding()
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
             .overlay(RoundedRectangle(cornerRadius: 18)
-                .stroke(m.isLive ? Color.red.opacity(0.6) : Color.white.opacity(0.08)))
+                .stroke(match.isLive ? Color.red.opacity(0.6) : Color.white.opacity(0.08)))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var favoriteButton: some View {
+        let isFav = { _ = favoriteVersion; return Favorites.isFavorite(match) }()
+        return Button {
+            // النجمة تفضّل الفريقين معاً إن لم يكونا مفضلين، وإلا تزيلهما
+            if isFav {
+                if Favorites.teamNames.contains(match.homeName) { Favorites.toggle(team: match.homeName) }
+                if Favorites.teamNames.contains(match.awayName) { Favorites.toggle(team: match.awayName) }
+            } else {
+                Favorites.toggle(team: match.homeName)
+                Favorites.toggle(team: match.awayName)
+            }
+            favoriteVersion += 1
+        } label: {
+            Image(systemName: isFav ? "star.fill" : "star")
+                .foregroundStyle(isFav ? .yellow : .secondary)
         }
         .buttonStyle(.plain)
     }
 
     private func teamView(name: String, logo: URL?) -> some View {
         VStack(spacing: 6) {
-            AsyncImage(url: logo) { image in
-                image.resizable().scaledToFit()
-            } placeholder: {
+            AsyncImage(url: logo) { $0.resizable().scaledToFit() } placeholder: {
                 Image(systemName: "shield.fill").foregroundStyle(.green)
             }
             .frame(width: 44, height: 44)

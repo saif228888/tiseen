@@ -1,56 +1,195 @@
 import Foundation
 
-/// يجلب مباريات اليوم من ESPN public scoreboard API (بيانات عامة، بدون مفتاح).
+/// بيانات ESPN العامة: مباريات، تفاصيل مباراة، ترتيب. بدون مفتاح.
 enum ESPNService {
 
-    static func fetchToday() async -> [MatchItem] {
+    // MARK: مباريات يوم (offset: -1 أمس، 0 اليوم، 1 باجر) بتوقيت بغداد
+    static func fetchMatches(dayOffset: Int) async -> [MatchItem] {
+        let dateParam = baghdadDateParam(offset: dayOffset)
         var all: [MatchItem] = []
         await withTaskGroup(of: [MatchItem].self) { group in
             for league in League.all {
-                group.addTask { await fetch(league: league) }
+                group.addTask { await fetchScoreboard(league: league, dateParam: dateParam) }
             }
             for await items in group { all.append(contentsOf: items) }
         }
         return all.sorted { a, b in
             if a.isLive != b.isLive { return a.isLive }
+            if Favorites.isFavorite(a) != Favorites.isFavorite(b) { return Favorites.isFavorite(a) }
             return (a.kickoff ?? .distantFuture) < (b.kickoff ?? .distantFuture)
         }
     }
 
-    private static func fetch(league: League) async -> [MatchItem] {
-        guard let url = URL(string: "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.id)/scoreboard") else {
-            return []
-        }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let decoded = try JSONDecoder().decode(Scoreboard.self, from: data)
-            return decoded.events.compactMap { event in
-                guard let comp = event.competitions.first,
-                      let home = comp.competitors.first(where: { $0.homeAway == "home" }),
-                      let away = comp.competitors.first(where: { $0.homeAway == "away" })
-                else { return nil }
-                return MatchItem(
-                    id: "\(league.id)-\(event.id)",
-                    league: league,
-                    kickoff: Self.parseDate(event.date),
-                    homeName: home.team.displayName,
-                    awayName: away.team.displayName,
-                    homeScore: home.score ?? "0",
-                    awayScore: away.score ?? "0",
-                    homeLogo: home.team.logo.flatMap(URL.init(string:)),
-                    awayLogo: away.team.logo.flatMap(URL.init(string:)),
-                    state: event.status.type.state,
-                    statusDetail: event.status.type.shortDetail ?? event.status.type.detail ?? "",
-                    clock: event.status.displayClock ?? "",
-                    venue: comp.venue?.fullName ?? ""
-                )
+    private static func baghdadDateParam(offset: Int) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Baghdad") ?? .current
+        let date = cal.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = cal.timeZone
+        f.dateFormat = "yyyyMMdd"
+        return f.string(from: date)
+    }
+
+    private static func fetchScoreboard(league: League, dateParam: String) async -> [MatchItem] {
+        let urlString = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(league.id)/scoreboard?dates=\(dateParam)&limit=100"
+        guard let url = URL(string: urlString),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let decoded = try? JSONDecoder().decode(Scoreboard.self, from: data)
+        else { return [] }
+        return decoded.events.compactMap { event in
+            guard let comp = event.competitions.first,
+                  let home = comp.competitors.first(where: { $0.homeAway == "home" }),
+                  let away = comp.competitors.first(where: { $0.homeAway == "away" })
+            else { return nil }
+            let scorers: [String] = (comp.details ?? []).compactMap { d in
+                guard d.scoringPlay == true,
+                      let name = d.athletesInvolved?.first?.displayName else { return nil }
+                let clock = d.clock?.displayValue ?? ""
+                return clock.isEmpty ? name : "\(name) \(clock)"
             }
-        } catch {
-            return []
+            return MatchItem(
+                id: "\(league.id)-\(event.id)", eventId: event.id, league: league,
+                kickoff: parseDate(event.date),
+                homeId: home.team.id ?? "", awayId: away.team.id ?? "",
+                homeName: home.team.displayName ?? "", awayName: away.team.displayName ?? "",
+                homeScore: home.score ?? "0", awayScore: away.score ?? "0",
+                homeLogo: home.team.logo.flatMap(URL.init(string:)),
+                awayLogo: away.team.logo.flatMap(URL.init(string:)),
+                state: event.status.type.state,
+                statusDetail: event.status.type.shortDetail ?? event.status.type.detail ?? "",
+                clock: event.status.displayClock ?? "",
+                venue: comp.venue?.fullName ?? "", scorers: scorers)
         }
     }
 
-    private static func parseDate(_ s: String) -> Date? {
+    // MARK: تفاصيل مباراة
+    static func fetchSummary(match: MatchItem) async -> MatchSummary? {
+        let urlString = "https://site.api.espn.com/apis/site/v2/sports/soccer/\(match.league.id)/summary?event=\(match.eventId)"
+        guard let url = URL(string: urlString),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let root = try? JSONDecoder().decode(SummaryRoot.self, from: data)
+        else { return nil }
+        var s = MatchSummary()
+        if let comp = root.header?.competitions?.first {
+            s.state = comp.status?.type.state ?? ""
+            s.clock = comp.status?.displayClock ?? ""
+            for c in comp.competitors ?? [] {
+                if c.homeAway == "home" { s.homeScore = c.score ?? "" }
+                if c.homeAway == "away" { s.awayScore = c.score ?? "" }
+            }
+        }
+        s.venue = root.gameInfo?.venue?.fullName ?? match.venue
+        if let att = root.gameInfo?.attendance, att > 0 { s.attendance = "\(att)" }
+        s.events = (root.keyEvents ?? []).enumerated().map { idx, e in
+            let typeText = e.type?.text ?? ""
+            let lower = typeText.lowercased()
+            return MatchEvent(
+                id: e.id ?? "ev\(idx)", minute: e.clock?.displayValue ?? "",
+                typeText: arabicEventType(typeText), teamId: e.team?.id ?? "",
+                player: e.participants?.first?.athlete?.displayName ?? "",
+                detail: e.text ?? "",
+                isGoal: e.scoringPlay == true || lower.contains("goal"),
+                isCard: lower.contains("card"),
+                isSub: lower.contains("substitution"))
+        }
+        s.lineups = (root.rosters ?? []).map { r in
+            TeamLineup(id: r.team?.id ?? UUID().uuidString, homeAway: r.homeAway ?? "",
+                       formation: r.formation ?? "",
+                       players: (r.roster ?? []).enumerated().map { idx, p in
+                           PlayerLine(id: p.athlete?.id ?? "p\(idx)-\(r.team?.id ?? "")",
+                                      name: p.athlete?.displayName ?? "",
+                                      jersey: p.jersey?.value ?? p.athlete?.jersey?.value ?? "",
+                                      position: p.position?.abbreviation ?? p.position?.name ?? "",
+                                      starter: p.starter ?? false,
+                                      formationPlace: Int(p.formationPlace?.value ?? "") ?? (idx + 1))
+                       })
+        }
+        s.stats = buildStats(root.boxscore?.teams ?? [], match: match)
+        s.h2h = (root.headToHeadGames ?? []).flatMap { group in
+            (group.events ?? []).enumerated().map { idx, g in
+                H2HGame(id: g.id ?? "h\(idx)", dateText: shortDate(g.date ?? ""),
+                        homeName: TeamNames.arabic(g.homeTeam?.displayName ?? ""),
+                        awayName: TeamNames.arabic(g.awayTeam?.displayName ?? ""),
+                        scoreText: g.score ?? "\(g.homeTeamScore ?? "-") - \(g.awayTeamScore ?? "-")")
+            }
+        }
+        s.commentary = (root.commentary ?? []).compactMap { c in
+            guard let text = c.text, !text.isEmpty else { return nil }
+            let time = c.time?.displayValue ?? ""
+            return time.isEmpty ? text : "\(time) \(text)"
+        }
+        return s
+    }
+
+    private static func buildStats(_ teams: [BoxTeam], match: MatchItem) -> [StatLine] {
+        guard teams.count >= 2 else { return [] }
+        let home = teams.first(where: { $0.team?.id == match.homeId }) ?? teams[0]
+        let away = teams.first(where: { $0.team?.id == match.awayId }) ?? teams[1]
+        let labels: [(String, String)] = [
+            ("possessionPct", "الاستحواذ ٪"), ("totalShots", "التسديدات"),
+            ("shotsOnTarget", "تسديدات على المرمى"), ("wonCorners", "الركنيات"),
+            ("foulsCommitted", "الأخطاء"), ("offsides", "التسلل"),
+            ("yellowCards", "بطاقات صفراء"), ("redCards", "بطاقات حمراء"),
+            ("saves", "تصديات الحارس"), ("accuratePasses", "تمريرات صحيحة"),
+            ("totalPasses", "مجموع التمريرات"), ("passPct", "دقة التمرير ٪")
+        ]
+        return labels.compactMap { key, label in
+            guard let h = home.statistics?.first(where: { $0.name == key })?.displayValue,
+                  let a = away.statistics?.first(where: { $0.name == key })?.displayValue
+            else { return nil }
+            return StatLine(id: key, labelAr: label, homeValue: h, awayValue: a,
+                            homeNumber: Double(h.replacingOccurrences(of: "%", with: "")) ?? 0,
+                            awayNumber: Double(a.replacingOccurrences(of: "%", with: "")) ?? 0)
+        }
+    }
+
+    static func arabicEventType(_ text: String) -> String {
+        let t = text.lowercased()
+        if t.contains("goal") && t.contains("penalty") { return "هدف من ركلة جزاء" }
+        if t.contains("own goal") { return "هدف عكسي" }
+        if t.contains("goal") { return "هدف" }
+        if t.contains("yellow") && t.contains("red") { return "بطاقة حمراء (ثانية)" }
+        if t.contains("yellow") { return "بطاقة صفراء" }
+        if t.contains("red") { return "بطاقة حمراء" }
+        if t.contains("substitution") { return "تبديل" }
+        if t.contains("penalty") && t.contains("miss") { return "ركلة جزاء ضائعة" }
+        if t.contains("penalty") { return "ركلة جزاء" }
+        if t.contains("kickoff") || t.contains("kick-off") { return "انطلاق المباراة" }
+        if t.contains("halftime") || t.contains("half") { return "نهاية الشوط" }
+        if t.contains("full") || t.contains("end") { return "نهاية المباراة" }
+        if t.contains("var") { return "حكم الفيديو VAR" }
+        return text
+    }
+
+    // MARK: الترتيب
+    static func fetchStandings(league: League) async -> [StandingRow] {
+        let urlString = "https://site.api.espn.com/apis/v2/sports/soccer/\(league.id)/standings"
+        guard let url = URL(string: urlString),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let root = try? JSONDecoder().decode(StandingsRoot.self, from: data)
+        else { return [] }
+        let entries = root.children?.first?.standings?.entries ?? root.standings?.entries ?? []
+        return entries.enumerated().map { idx, e in
+            func stat(_ names: [String]) -> String {
+                for n in names {
+                    if let v = e.stats?.first(where: { $0.name == n })?.displayValue { return v }
+                }
+                return "—"
+            }
+            return StandingRow(
+                id: e.team?.id ?? "row\(idx)", rank: idx + 1,
+                teamName: e.team?.displayName ?? "",
+                logo: e.team?.logos?.first?.href.flatMap(URL.init(string:)),
+                played: stat(["gamesPlayed"]), wins: stat(["wins"]),
+                draws: stat(["ties", "draws"]), losses: stat(["losses"]),
+                goalDiff: stat(["pointDifferential", "goalDifferential"]),
+                points: stat(["points"]))
+        }
+    }
+
+    // MARK: أدوات
+    static func parseDate(_ s: String) -> Date? {
         let f1 = ISO8601DateFormatter()
         f1.formatOptions = [.withInternetDateTime]
         if let d = f1.date(from: s) { return d }
@@ -61,35 +200,87 @@ enum ESPNService {
         return f2.date(from: s)
     }
 
-    // MARK: - ESPN JSON
+    private static func shortDate(_ s: String) -> String {
+        guard let d = parseDate(s) else { return s }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "ar_IQ")
+        f.timeZone = TimeZone(identifier: "Asia/Baghdad")
+        f.dateFormat = "d/M/yyyy"
+        return f.string(from: d)
+    }
+
+    // MARK: - ESPN JSON (كلها اختيارية حتى لا ينكسر التطبيق عند تغير البيانات)
     private struct Scoreboard: Decodable { let events: [Event] }
     private struct Event: Decodable {
-        let id: String
-        let date: String
-        let status: Status
-        let competitions: [Competition]
+        let id: String; let date: String; let status: Status; let competitions: [Competition]
     }
-    private struct Status: Decodable {
-        let displayClock: String?
-        let type: StatusType
-    }
-    private struct StatusType: Decodable {
-        let state: String
-        let detail: String?
-        let shortDetail: String?
-    }
+    private struct Status: Decodable { let displayClock: String?; let type: StatusType }
+    private struct StatusType: Decodable { let state: String; let detail: String?; let shortDetail: String? }
     private struct Competition: Decodable {
-        let venue: Venue?
-        let competitors: [Competitor]
+        let venue: Venue?; let competitors: [Competitor]; let details: [Detail]?
     }
     private struct Venue: Decodable { let fullName: String? }
-    private struct Competitor: Decodable {
-        let homeAway: String
-        let score: String?
-        let team: Team
+    private struct Competitor: Decodable { let homeAway: String; let score: String?; let team: TeamRef }
+    private struct TeamRef: Decodable { let id: String?; let displayName: String?; let logo: String? }
+    private struct Detail: Decodable {
+        let scoringPlay: Bool?; let clock: Clock?; let athletesInvolved: [AthleteRef]?
     }
-    private struct Team: Decodable {
-        let displayName: String
-        let logo: String?
+    private struct Clock: Decodable { let displayValue: String? }
+    private struct AthleteRef: Decodable { let id: String?; let displayName: String?; let jersey: FlexibleString? }
+
+    private struct SummaryRoot: Decodable {
+        let header: Header?; let gameInfo: GameInfo?; let keyEvents: [KeyEvent]?
+        let rosters: [RosterGroup]?; let boxscore: Boxscore?
+        let headToHeadGames: [H2HGroup]?; let commentary: [CommentaryLine]?
     }
+    private struct Header: Decodable { let competitions: [HeaderComp]? }
+    private struct HeaderComp: Decodable { let status: Status?; let competitors: [Competitor]? }
+    private struct GameInfo: Decodable { let venue: Venue?; let attendance: Int? }
+    private struct KeyEvent: Decodable {
+        let id: String?; let type: TypeRef?; let clock: Clock?; let team: TeamRef?
+        let participants: [Participant]?; let text: String?; let scoringPlay: Bool?
+    }
+    private struct TypeRef: Decodable { let text: String? }
+    private struct Participant: Decodable { let athlete: AthleteRef? }
+    private struct RosterGroup: Decodable {
+        let homeAway: String?; let formation: String?; let team: TeamRef?; let roster: [RosterPlayer]?
+    }
+    private struct RosterPlayer: Decodable {
+        let athlete: AthleteRef?; let position: PositionRef?; let starter: Bool?
+        let jersey: FlexibleString?; let formationPlace: FlexibleString?
+    }
+    private struct PositionRef: Decodable { let name: String?; let abbreviation: String? }
+    private struct Boxscore: Decodable { let teams: [BoxTeam]? }
+    private struct BoxTeam: Decodable { let team: TeamRef?; let statistics: [StatEntry]? }
+    private struct StatEntry: Decodable { let name: String?; let displayValue: String? }
+    private struct H2HGroup: Decodable { let events: [H2HEvent]? }
+    private struct H2HEvent: Decodable {
+        let id: String?; let date: String?; let score: String?
+        let homeTeam: TeamRef?; let awayTeam: TeamRef?
+        let homeTeamScore: String?; let awayTeamScore: String?
+    }
+    private struct CommentaryLine: Decodable { let time: Clock?; let text: String? }
+
+    private struct StandingsRoot: Decodable {
+        let children: [StandingsChild]?; let standings: StandingsBlock?
+    }
+    private struct StandingsChild: Decodable { let standings: StandingsBlock? }
+    private struct StandingsBlock: Decodable { let entries: [StandingEntry]? }
+    private struct StandingEntry: Decodable { let team: StandingTeam?; let stats: [StatEntry]? }
+    private struct StandingTeam: Decodable {
+        let id: String?; let displayName: String?; let logos: [LogoRef]?
+    }
+    private struct LogoRef: Decodable { let href: String? }
 }
+
+    /// يقبل النص أو الرقم (ESPN يرسل بعض الحقول بأشكال مختلفة)
+    private struct FlexibleString: Decodable {
+        let value: String
+        init(from decoder: Decoder) throws {
+            let c = try decoder.singleValueContainer()
+            if let s = try? c.decode(String.self) { value = s }
+            else if let i = try? c.decode(Int.self) { value = String(i) }
+            else if let d = try? c.decode(Double.self) { value = String(Int(d)) }
+            else { value = "" }
+        }
+    }

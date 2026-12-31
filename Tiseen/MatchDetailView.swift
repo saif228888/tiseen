@@ -2,53 +2,107 @@ import SwiftUI
 
 struct MatchDetailView: View {
     let match: MatchItem
+    @State private var summary: MatchSummary? = nil
+    @State private var loading = true
+    @State private var tab = 0
+    @State private var ballPhase = false
+
+    private var homeScore: String {
+        if let s = summary, !s.homeScore.isEmpty { return s.homeScore }
+        return match.homeScore
+    }
+    private var awayScore: String {
+        if let s = summary, !s.awayScore.isEmpty { return s.awayScore }
+        return match.awayScore
+    }
+    private var clock: String {
+        if let s = summary, !s.clock.isEmpty { return s.clock }
+        return match.clock
+    }
+    private var isLive: Bool {
+        if let s = summary, !s.state.isEmpty { return s.state == "in" }
+        return match.isLive
+    }
 
     var body: some View {
         ZStack {
-            Color(red: 0.03, green: 0.07, blue: 0.05).ignoresSafeArea()
+            tiseenBG.ignoresSafeArea()
             ScrollView {
-                VStack(spacing: 20) {
-                    Text(match.league.nameAr)
-                        .font(.headline).foregroundStyle(.green)
-
-                    HStack(alignment: .top) {
-                        team(match.homeName, match.homeLogo)
-                        VStack(spacing: 6) {
-                            Text(match.state == "pre" ? "ضد"
-                                 : "\(match.homeScore) - \(match.awayScore)")
-                                .font(.system(size: 44, weight: .heavy).monospacedDigit())
-                            if match.isLive {
-                                Text("🔴 مباشرة \(match.clock)")
-                                    .font(.subheadline.bold()).foregroundStyle(.red)
-                            } else {
-                                Text(match.statusDetail)
-                                    .font(.subheadline).foregroundStyle(.secondary)
-                            }
+                VStack(spacing: 16) {
+                    header
+                    Picker("القسم", selection: $tab) {
+                        Text("الملعب").tag(0)
+                        Text("أحداث").tag(1)
+                        Text("تشكيلات").tag(2)
+                        Text("إحصائيات").tag(3)
+                        Text("مواجهات").tag(4)
+                    }
+                    .pickerStyle(.segmented)
+                    if loading && summary == nil {
+                        ProgressView("جارٍ جلب التفاصيل…").tint(.green).padding(.top, 30)
+                    } else {
+                        switch tab {
+                        case 0: pitchTab
+                        case 1: eventsTab
+                        case 2: lineupsTab
+                        case 3: statsTab
+                        default: h2hTab
                         }
-                        team(match.awayName, match.awayLogo)
                     }
-                    .padding()
-                    .background(Color.white.opacity(0.06),
-                                in: RoundedRectangle(cornerRadius: 20))
-
-                    infoRow(icon: "clock.fill", title: "الموعد بتوقيت بغداد",
-                            value: match.kickoffBaghdad)
-                    if !match.venue.isEmpty {
-                        infoRow(icon: "mappin.and.ellipse", title: "الملعب",
-                                value: match.venue)
-                    }
-                    infoRow(icon: "tv.fill", title: "القناة الرسمية الناقلة",
-                            value: match.league.broadcasterAr)
-
-                    Text("النتائج والمواعيد من بيانات ESPN العامة. المشاهدة عبر القنوات والمنصات الرسمية فقط.")
+                    infoSection
+                    Text("النتائج والمواعيد من بيانات ESPN العامة وتتحدث كل 30 ثانية. المشاهدة عبر القنوات والمنصات الرسمية فقط.")
                         .font(.footnote).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding()
             }
+            .refreshable { await load() }
         }
         .navigationTitle("تفاصيل المباراة")
         .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await load()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                await load()
+            }
+        }
+    }
+
+    private func load() async {
+        summary = await ESPNService.fetchSummary(match: match)
+        loading = false
+    }
+
+    // MARK: رأس المباراة
+    private var header: some View {
+        VStack(spacing: 10) {
+            Text(match.league.nameAr).font(.headline).foregroundStyle(.green)
+            HStack(alignment: .top) {
+                team(match.homeAr, match.homeLogo)
+                VStack(spacing: 6) {
+                    Text(match.state == "pre" && summary == nil ? "ضد" : "\(homeScore) - \(awayScore)")
+                        .font(.system(size: 44, weight: .heavy).monospacedDigit())
+                    if isLive {
+                        Text("🔴 مباشرة \(clock)").font(.subheadline.bold()).foregroundStyle(.red)
+                    } else if match.isFinished {
+                        Text("انتهت").font(.subheadline).foregroundStyle(.secondary)
+                    } else {
+                        Text("\(match.dateBaghdad)\n\(match.kickoffBaghdad) بغداد")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                }
+                team(match.awayAr, match.awayLogo)
+            }
+            if !match.scorers.isEmpty {
+                Text("⚽ " + match.scorers.joined(separator: "، "))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
     }
 
     private func team(_ name: String, _ logo: URL?) -> some View {
@@ -61,14 +115,314 @@ struct MatchDetailView: View {
         }
     }
 
+    // MARK: الملعب المباشر
+    private var pitchTab: some View {
+        VStack(spacing: 12) {
+            if let last = summary?.events.last(where: { !$0.detail.isEmpty }) {
+                HStack(spacing: 8) {
+                    Text(eventIcon(last))
+                    Text("\(last.minute) \(last.typeText)\(last.player.isEmpty ? "" : " — \(last.player)")")
+                        .font(.subheadline.bold()).multilineTextAlignment(.leading)
+                    Spacer()
+                }
+                .padding()
+                .background(Color.green.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+            }
+            pitch
+            Text("مواقع اللاعبين والكرة محاكاة من التشكيلة وآخر حدث، ليست تتبعاً مباشراً من الملعب.")
+                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            if let lines = summary?.commentary, !lines.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("سجل اللعب").font(.headline).foregroundStyle(.green)
+                    ForEach(Array(lines.suffix(15).reversed().enumerated()), id: \.offset) { _, line in
+                        Text(line).font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding()
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+    }
+
+    private var pitch: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(LinearGradient(colors: [Color(red: 0.05, green: 0.35, blue: 0.15),
+                                                  Color(red: 0.03, green: 0.25, blue: 0.10)],
+                                         startPoint: .top, endPoint: .bottom))
+                // خطوط الملعب
+                Path { p in
+                    p.addRect(CGRect(x: 10, y: 10, width: w - 20, height: h - 20))
+                    p.move(to: CGPoint(x: 10, y: h / 2))
+                    p.addLine(to: CGPoint(x: w - 10, y: h / 2))
+                    p.addEllipse(in: CGRect(x: w / 2 - 45, y: h / 2 - 45, width: 90, height: 90))
+                    p.addRect(CGRect(x: w / 2 - 70, y: 10, width: 140, height: 55))
+                    p.addRect(CGRect(x: w / 2 - 70, y: h - 65, width: 140, height: 55))
+                }
+                .stroke(Color.white.opacity(0.5), lineWidth: 1.5)
+                // اللاعبون
+                ForEach(pitchPlayers(width: w, height: h)) { dot in
+                    VStack(spacing: 1) {
+                        ZStack {
+                            Circle().fill(dot.isHome ? Color.green : Color.orange)
+                                .frame(width: 22, height: 22)
+                                .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                            Text(dot.jersey).font(.caption2.bold()).foregroundStyle(.black)
+                        }
+                        Text(dot.shortName).font(.system(size: 8)).foregroundStyle(.white)
+                            .lineLimit(1).frame(width: 56)
+                    }
+                    .position(dot.point)
+                }
+                // الكرة المتحركة
+                Text("⚽")
+                    .font(.title3)
+                    .position(x: ballPhase ? w * 0.68 : w * 0.32,
+                              y: ballPhase ? h * 0.38 : h * 0.62)
+                    .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true),
+                               value: ballPhase)
+            }
+            .onAppear { ballPhase = true }
+        }
+        .frame(height: 480)
+    }
+
+    private struct PitchDot: Identifiable {
+        let id: String
+        let point: CGPoint
+        let jersey: String
+        let shortName: String
+        let isHome: Bool
+    }
+
+    private func pitchPlayers(width w: CGFloat, height h: CGFloat) -> [PitchDot] {
+        guard let lineups = summary?.lineups, lineups.count >= 2 else { return [] }
+        var dots: [PitchDot] = []
+        for lineup in lineups {
+            let isHome = lineup.homeAway == "home" || lineup.id == match.homeId
+            let starters = Array(lineup.starters.prefix(11))
+            for (idx, player) in starters.enumerated() {
+                let slot = formationSlot(index: idx, total: starters.count)
+                // المضيف في النصف السفلي، الضيف في العلوي
+                let y = isHome ? h * (0.96 - slot.y * 0.44) : h * (0.04 + slot.y * 0.44)
+                let x = w * (0.08 + slot.x * 0.84)
+                dots.append(PitchDot(id: "\(lineup.id)-\(player.id)",
+                                     point: CGPoint(x: x, y: y),
+                                     jersey: player.jersey,
+                                     shortName: player.name.split(separator: " ").last.map(String.init) ?? player.name,
+                                     isHome: isHome))
+            }
+        }
+        return dots
+    }
+
+    /// توزيع تقريبي 4-4-2: حارس، دفاع، وسط، هجوم
+    private func formationSlot(index: Int, total: Int) -> (x: CGFloat, y: CGFloat) {
+        switch index {
+        case 0: return (0.5, 0.02)
+        case 1: return (0.12, 0.22)
+        case 2: return (0.38, 0.16)
+        case 3: return (0.62, 0.16)
+        case 4: return (0.88, 0.22)
+        case 5: return (0.12, 0.55)
+        case 6: return (0.38, 0.48)
+        case 7: return (0.62, 0.48)
+        case 8: return (0.88, 0.55)
+        case 9: return (0.35, 0.85)
+        default: return (0.65, 0.85)
+        }
+    }
+
+    // MARK: الأحداث
+    private var eventsTab: some View {
+        VStack(spacing: 10) {
+            let events = summary?.events ?? []
+            if events.isEmpty {
+                emptyText("لا أحداث مسجلة بعد. تظهر الأهداف والبطاقات والتبديلات هنا أولاً بأول.")
+            } else {
+                ForEach(events.reversed()) { event in
+                    HStack(alignment: .top, spacing: 10) {
+                        Text(event.minute).font(.subheadline.bold().monospacedDigit())
+                            .foregroundStyle(.green).frame(width: 52)
+                        Text(eventIcon(event))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(event.typeText).bold()
+                            if !event.player.isEmpty { Text(event.player).font(.subheadline) }
+                            if !event.detail.isEmpty {
+                                Text(event.detail).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Text(event.teamId == match.homeId ? match.homeAr : match.awayAr)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .padding()
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    private func eventIcon(_ e: MatchEvent) -> String {
+        if e.isGoal { return "⚽" }
+        if e.isCard { return e.typeText.contains("حمراء") ? "🟥" : "🟨" }
+        if e.isSub { return "🔄" }
+        return "•"
+    }
+
+    // MARK: التشكيلات
+    private var lineupsTab: some View {
+        VStack(spacing: 16) {
+            let lineups = summary?.lineups ?? []
+            if lineups.isEmpty {
+                emptyText("التشكيلات لم تُعلن بعد. تظهر عادة قبل ساعة من انطلاق المباراة.")
+            } else {
+                ForEach(lineups) { lineup in
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text(lineup.homeAway == "home" || lineup.id == match.homeId
+                                 ? match.homeAr : match.awayAr)
+                                .font(.headline).foregroundStyle(.green)
+                            Spacer()
+                            if !lineup.formation.isEmpty {
+                                Text(lineup.formation).font(.subheadline.bold())
+                                    .padding(.horizontal, 10).padding(.vertical, 4)
+                                    .background(Color.green.opacity(0.2), in: Capsule())
+                            }
+                        }
+                        Text("التشكيلة الأساسية").font(.subheadline.bold()).foregroundStyle(.secondary)
+                        ForEach(lineup.starters) { playerRow($0) }
+                        if !lineup.bench.isEmpty {
+                            Text("الاحتياط").font(.subheadline.bold()).foregroundStyle(.secondary)
+                            ForEach(lineup.bench) { playerRow($0) }
+                        }
+                    }
+                    .padding()
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+                }
+            }
+        }
+    }
+
+    private func playerRow(_ p: PlayerLine) -> some View {
+        HStack(spacing: 10) {
+            Text(p.jersey.isEmpty ? "—" : p.jersey)
+                .font(.subheadline.bold().monospacedDigit())
+                .frame(width: 32, height: 32)
+                .background(Color.green.opacity(0.18), in: Circle())
+            Text(p.name).font(.subheadline)
+            Spacer()
+            Text(positionAr(p.position)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func positionAr(_ pos: String) -> String {
+        switch pos.uppercased() {
+        case "G", "GK": return "حارس"
+        case "D", "CB", "LB", "RB", "LWB", "RWB": return "دفاع"
+        case "M", "CM", "CDM", "CAM", "LM", "RM": return "وسط"
+        case "F", "ST", "CF", "LW", "RW": return "هجوم"
+        default: return pos
+        }
+    }
+
+    // MARK: الإحصائيات
+    private var statsTab: some View {
+        VStack(spacing: 14) {
+            let stats = summary?.stats ?? []
+            if stats.isEmpty {
+                emptyText("الإحصائيات تظهر بعد انطلاق المباراة: الاستحواذ والتسديدات والركنيات وغيرها.")
+            } else {
+                HStack {
+                    Text(match.homeAr).bold().foregroundStyle(.green)
+                    Spacer()
+                    Text(match.awayAr).bold().foregroundStyle(.orange)
+                }
+                ForEach(stats) { stat in
+                    VStack(spacing: 4) {
+                        HStack {
+                            Text(stat.homeValue).bold().monospacedDigit()
+                            Spacer()
+                            Text(stat.labelAr).font(.subheadline).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(stat.awayValue).bold().monospacedDigit()
+                        }
+                        GeometryReader { geo in
+                            let total = max(stat.homeNumber + stat.awayNumber, 0.001)
+                            HStack(spacing: 2) {
+                                Capsule().fill(Color.green)
+                                    .frame(width: geo.size.width * CGFloat(stat.homeNumber / total))
+                                Capsule().fill(Color.orange)
+                            }
+                        }
+                        .frame(height: 7)
+                    }
+                }
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: المواجهات
+    private var h2hTab: some View {
+        VStack(spacing: 10) {
+            let games = summary?.h2h ?? []
+            if games.isEmpty {
+                emptyText("لا مواجهات سابقة مسجلة بين الفريقين في بيانات ESPN.")
+            } else {
+                Text("آخر المواجهات").font(.headline).foregroundStyle(.green)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                ForEach(games) { game in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(game.homeName) × \(game.awayName)").font(.subheadline.bold())
+                            Text(game.dateText).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(game.scoreText).font(.headline.monospacedDigit())
+                    }
+                    .padding()
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+                }
+            }
+        }
+    }
+
+    // MARK: معلومات
+    private var infoSection: some View {
+        VStack(spacing: 10) {
+            infoRow(icon: "clock.fill", title: "الموعد بتوقيت بغداد",
+                    value: "\(match.dateBaghdad) — \(match.kickoffBaghdad)")
+            let venue = summary?.venue ?? match.venue
+            if !venue.isEmpty {
+                infoRow(icon: "mappin.and.ellipse", title: "الملعب", value: venue)
+            }
+            if let att = summary?.attendance, !att.isEmpty {
+                infoRow(icon: "person.3.fill", title: "الحضور", value: att)
+            }
+            infoRow(icon: "tv.fill", title: "القناة الرسمية الناقلة",
+                    value: match.league.broadcasterAr)
+        }
+    }
+
     private func infoRow(icon: String, title: String, value: String) -> some View {
         HStack {
             Image(systemName: icon).foregroundStyle(.green)
             Text(title).foregroundStyle(.secondary)
             Spacer()
-            Text(value).bold()
+            Text(value).bold().multilineTextAlignment(.trailing)
         }
         .padding()
         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func emptyText(_ text: String) -> some View {
+        Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            .padding(.vertical, 30)
     }
 }
