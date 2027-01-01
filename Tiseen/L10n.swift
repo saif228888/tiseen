@@ -55,4 +55,5 @@ enum L {
     static func t(_ key: String) -> String {
         table[key]?[AppLanguage.current] ?? table[key]?[.ar] ?? key
     }
+    static func k(_ key: String) -> LocalizedStringKey { LocalizedStringKey(t(key)) }
 }

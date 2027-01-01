@@ -52,13 +52,13 @@ struct SettingsTab: View {
     var body: some View {
         NavigationView {
             Form {
-                Section(L.t("language")) {
-                    Picker(L.t("language"), selection: $language) {
+                Section(L.k("language")) {
+                    Picker(L.k("language"), selection: $language) {
                         ForEach(AppLanguage.allCases) { Text($0.name).tag($0.rawValue) }
                     }
                 }
-                Section(L.t("notifications")) {
-                    Toggle(L.t("notifications"), isOn: $notifications)
+                Section(L.k("notifications")) {
+                    Toggle(L.k("notifications"), isOn: $notifications)
                         .onChange(of: notifications) { on in
                             if on { GoalNotifier.requestPermission() }
                         }
@@ -66,17 +66,17 @@ struct SettingsTab: View {
                         .font(.caption).foregroundColor(.secondary)
                 }
                 Section("فريقي") {
-                    Picker(L.t("favoriteTeam"), selection: $favoriteTeam) {
+                    Picker(L.k("favoriteTeam"), selection: $favoriteTeam) {
                         ForEach(teams, id: \.self) { Text(TeamNames.arabic($0)).tag($0) }
                     }
-                    Picker(L.t("defaultLeague"), selection: $defaultLeague) {
+                    Picker(L.k("defaultLeague"), selection: $defaultLeague) {
                         ForEach(League.all) { Text($0.nameAr).tag($0.id) }
                     }
                 }
                 Section("المظهر") {
-                    Toggle(L.t("darkMode"), isOn: $darkMode)
+                    Toggle(L.k("darkMode"), isOn: $darkMode)
                 }
-                Section(L.t("sources")) {
+                Section(L.k("sources")) {
                     Label("ESPN — المصدر الأساسي", systemImage: "1.circle.fill")
                     Label("TheSportsDB — احتياطي أول", systemImage: "2.circle.fill")
                     Label("OpenLigaDB — احتياطي ثانٍ", systemImage: "3.circle.fill")
@@ -87,7 +87,7 @@ struct SettingsTab: View {
                     Text("تسعين — مباريات بتوقيت بغداد").font(.caption).foregroundColor(.secondary)
                 }
             }
-            .navigationTitle(L.t("settings") + " ⚙️")
+            .navigationTitle(L.k("settings"))
             .onAppear { sourceName = DataService.lastSource }
         }
     }

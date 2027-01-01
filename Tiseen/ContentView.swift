@@ -28,16 +28,16 @@ struct ContentView: View {
         TabView {
             MatchesTab(matches: matches, loading: loading, dayOffset: $dayOffset,
                        favoriteVersion: $favoriteVersion) { await load() }
-                .tabItem { Label(L.t("matches"), systemImage: "sportscourt.fill") }
+                .tabItem { Label(L.k("matches"), systemImage: "sportscourt.fill") }
             LiveTab(matches: matches.filter(\.isLive), loading: loading)
-                .tabItem { Label(L.t("live"), systemImage: "dot.radiowaves.left.and.right") }
+                .tabItem { Label(L.k("live"), systemImage: "dot.radiowaves.left.and.right") }
                 .badge(matches.filter(\.isLive).count)
             StandingsTab()
-                .tabItem { Label(L.t("standings"), systemImage: "list.number") }
+                .tabItem { Label(L.k("standings"), systemImage: "list.number") }
             FavoritesTab(matches: matches, favoriteVersion: $favoriteVersion)
-                .tabItem { Label(L.t("favorites"), systemImage: "star.fill") }
+                .tabItem { Label(L.k("favorites"), systemImage: "star.fill") }
             SettingsTab()
-                .tabItem { Label(L.t("settings"), systemImage: "gearshape.fill") }
+                .tabItem { Label(L.k("settings"), systemImage: "gearshape.fill") }
         }
         .tint(.green)
         .task {
@@ -87,7 +87,7 @@ struct MatchesTab: View {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 if loading && matches.isEmpty {
-                    ProgressView(L.t("loading")).tint(.green)
+                    ProgressView(L.k("loading")).tint(.green)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -231,7 +231,7 @@ struct StandingsTab: View {
                 }
                 .padding(.top)
             }
-            .navigationTitle(L.t("standings"))
+            .navigationTitle(L.k("standings"))
         }
         .task { await load() }
         .onChange(of: league) { _ in Task { await load() } }
@@ -312,7 +312,7 @@ struct FavoritesTab: View {
                                     Image(systemName: "star.fill").foregroundColor(.yellow)
                                     Text(TeamNames.arabic(team)).bold()
                                     Spacer()
-                                    Button(L.t("remove")) {
+                                    Button(L.k("remove")) {
                                         Favorites.toggle(team: team)
                                         favoriteVersion += 1
                                     }
