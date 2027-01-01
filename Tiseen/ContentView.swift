@@ -2,6 +2,22 @@ import SwiftUI
 
 let tiseenBG = Color(red: 0.03, green: 0.07, blue: 0.05)
 
+// بديل ContentUnavailableView (iOS 17) حتى يشتغل التطبيق من iOS 15
+struct EmptyStateView: View {
+    let title: String; let systemImage: String; let desc: String
+    init(_ title: String, systemImage: String, desc: String) {
+        self.title = title; self.systemImage = systemImage; self.desc = desc
+    }
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: systemImage).font(.largeTitle).foregroundColor(.green)
+            Text(title).font(.headline)
+            Text(desc).font(.subheadline).foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+        }.padding()
+    }
+}
+
 struct ContentView: View {
     @State private var matches: [MatchItem] = []
     @State private var loading = true
@@ -12,7 +28,7 @@ struct ContentView: View {
         TabView {
             MatchesTab(matches: matches, loading: loading, dayOffset: $dayOffset,
                        favoriteVersion: $favoriteVersion) { await load() }
-                .tabItem { Label(L.t("matches"), systemImage: "soccerball") }
+                .tabItem { Label(L.t("matches"), systemImage: "sportscourt.fill") }
             LiveTab(matches: matches.filter(\.isLive), loading: loading)
                 .tabItem { Label(L.t("live"), systemImage: "dot.radiowaves.left.and.right") }
                 .badge(matches.filter(\.isLive).count)
@@ -27,11 +43,11 @@ struct ContentView: View {
         .task {
             await load()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
                 await load(silent: true)
             }
         }
-        .onChange(of: dayOffset) { _, _ in Task { await load() } }
+        .onChange(of: dayOffset) { _ in Task { await load() } }
     }
 
     private func load(silent: Bool = false) async {
@@ -67,7 +83,7 @@ struct MatchesTab: View {
     private var finished: [MatchItem] { filtered.filter(\.isFinished) }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 if loading && matches.isEmpty {
@@ -78,8 +94,8 @@ struct MatchesTab: View {
                             dayPicker
                             leagueChips
                             if filtered.isEmpty {
-                                ContentUnavailableView(L.t("noMatches"), systemImage: "soccerball",
-                                    description: Text("جرّب يوماً آخر أو اسحب للتحديث"))
+                                EmptyStateView(L.t("noMatches"), systemImage: "sportscourt.fill",
+                                    desc: "جرّب يوماً آخر أو اسحب للتحديث")
                                     .padding(.top, 40)
                             }
                             if !live.isEmpty {
@@ -149,13 +165,13 @@ struct LiveTab: View {
     let loading: Bool
     @State private var favoriteVersion = 0
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 if matches.isEmpty {
-                    ContentUnavailableView(L.t("noLive"),
+                    EmptyStateView(L.t("noLive"),
                         systemImage: "dot.radiowaves.left.and.right",
-                        description: Text("تظهر هنا المباريات الجارية وتتحدث كل 30 ثانية"))
+                        desc: "تظهر هنا المباريات الجارية وتتحدث كل 30 ثانية")
                 } else {
                     ScrollView {
                         VStack(spacing: 14) {
@@ -178,7 +194,7 @@ struct StandingsTab: View {
     @State private var loading = true
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 VStack(spacing: 12) {
@@ -199,8 +215,8 @@ struct StandingsTab: View {
                         ProgressView("جارٍ جلب الترتيب…").tint(.green)
                         Spacer()
                     } else if rows.isEmpty {
-                        ContentUnavailableView("الترتيب غير متاح", systemImage: "list.number",
-                            description: Text("قد لا يكون لهذه البطولة جدول ترتيب"))
+                        EmptyStateView("الترتيب غير متاح", systemImage: "list.number",
+                            desc: "قد لا يكون لهذه البطولة جدول ترتيب")
                         Spacer()
                     } else {
                         ScrollView {
@@ -218,7 +234,7 @@ struct StandingsTab: View {
             .navigationTitle(L.t("standings"))
         }
         .task { await load() }
-        .onChange(of: league) { _, _ in Task { await load() } }
+        .onChange(of: league) { _ in Task { await load() } }
     }
 
     private func load() async {
@@ -280,14 +296,14 @@ struct FavoritesTab: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if teams.isEmpty {
-                            ContentUnavailableView("لا فرق مفضلة بعد", systemImage: "star",
-                                description: Text("اضغط النجمة على أي مباراة لإضافة فريقك"))
+                            EmptyStateView("لا فرق مفضلة بعد", systemImage: "star",
+                                desc: "اضغط النجمة على أي مباراة لإضافة فريقك")
                                 .padding(.top, 40)
                         } else {
                             Text(L.t("yourTeams")).font(.headline).foregroundStyle(.green)

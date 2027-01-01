@@ -63,7 +63,7 @@ struct MatchDetailView: View {
         .task {
             await load()
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
                 await load()
             }
         }

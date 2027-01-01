@@ -50,7 +50,7 @@ struct SettingsTab: View {
                          "Al-Hilal", "Al Nassr"]
 
     var body: some View {
-        NavigationStack {
+        NavigationView {
             Form {
                 Section(L.t("language")) {
                     Picker(L.t("language"), selection: $language) {
@@ -59,7 +59,7 @@ struct SettingsTab: View {
                 }
                 Section(L.t("notifications")) {
                     Toggle(L.t("notifications"), isOn: $notifications)
-                        .onChange(of: notifications) { _, on in
+                        .onChange(of: notifications) { on in
                             if on { GoalNotifier.requestPermission() }
                         }
                     Text("تنبيه عند هدف لفرقك المفضلة وبرشلونة وريال مدريد والعراق أثناء فتح التطبيق وتحديثه.")
