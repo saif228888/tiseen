@@ -5,7 +5,6 @@ struct MatchDetailView: View {
     @State private var summary: MatchSummary? = nil
     @State private var loading = true
     @State private var tab = 0
-    @State private var ballPhase = false
 
     private var homeScore: String {
         if let s = summary, !s.homeScore.isEmpty { return s.homeScore }
@@ -146,75 +145,47 @@ struct MatchDetailView: View {
     }
 
     private var pitch: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let h = geo.size.height
-            ZStack {
-                RoundedRectangle(cornerRadius: 16)
-                    .fill(LinearGradient(colors: [Color(red: 0.05, green: 0.35, blue: 0.15),
-                                                  Color(red: 0.03, green: 0.25, blue: 0.10)],
-                                         startPoint: .top, endPoint: .bottom))
-                // خطوط الملعب
-                Path { p in
-                    p.addRect(CGRect(x: 10, y: 10, width: w - 20, height: h - 20))
-                    p.move(to: CGPoint(x: 10, y: h / 2))
-                    p.addLine(to: CGPoint(x: w - 10, y: h / 2))
-                    p.addEllipse(in: CGRect(x: w / 2 - 45, y: h / 2 - 45, width: 90, height: 90))
-                    p.addRect(CGRect(x: w / 2 - 70, y: 10, width: 140, height: 55))
-                    p.addRect(CGRect(x: w / 2 - 70, y: h - 65, width: 140, height: 55))
-                }
-                .stroke(Color.white.opacity(0.5), lineWidth: 1.5)
-                // اللاعبون
-                ForEach(pitchPlayers(width: w, height: h)) { dot in
-                    VStack(spacing: 1) {
-                        ZStack {
-                            Circle().fill(dot.isHome ? Color.green : Color.orange)
-                                .frame(width: 22, height: 22)
-                                .overlay(Circle().stroke(Color.white, lineWidth: 1))
-                            Text(dot.jersey).font(.caption2.bold()).foregroundColor(.black)
-                        }
-                        Text(dot.shortName).font(.system(size: 8)).foregroundColor(.white)
-                            .lineLimit(1).frame(width: 56)
-                    }
-                    .position(dot.point)
-                }
-                // الكرة المتحركة
-                Text("⚽")
-                    .font(.title3)
-                    .position(x: ballPhase ? w * 0.68 : w * 0.32,
-                              y: ballPhase ? h * 0.38 : h * 0.62)
-                    .animation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true),
-                               value: ballPhase)
-            }
-            .onAppear { ballPhase = true }
-        }
-        .frame(height: 480)
+        LivePitchView(players: pitchPlayers(), isLive: isLive,
+                      homeName: match.homeAr, awayName: match.awayAr)
+            .frame(height: 480)
     }
 
     private struct PitchDot: Identifiable {
         let id: String
-        let point: CGPoint
+        let point: CGPoint          // نسبي 0...1
         let jersey: String
         let shortName: String
         let isHome: Bool
     }
 
-    private func pitchPlayers(width w: CGFloat, height h: CGFloat) -> [PitchDot] {
-        guard let lineups = summary?.lineups, lineups.count >= 2 else { return [] }
+    private func pitchPlayers() -> [PitchDot] {
         var dots: [PitchDot] = []
-        for lineup in lineups {
-            let isHome = lineup.homeAway == "home" || lineup.id == match.homeId
-            let starters = Array(lineup.starters.prefix(11))
-            for (idx, player) in starters.enumerated() {
-                let slot = formationSlot(index: idx, total: starters.count)
-                // المضيف في النصف السفلي، الضيف في العلوي
-                let y = isHome ? h * (0.96 - slot.y * 0.44) : h * (0.04 + slot.y * 0.44)
-                let x = w * (0.08 + slot.x * 0.84)
-                dots.append(PitchDot(id: "\(lineup.id)-\(player.id)",
-                                     point: CGPoint(x: x, y: y),
-                                     jersey: player.jersey,
-                                     shortName: player.name.split(separator: " ").last.map(String.init) ?? player.name,
-                                     isHome: isHome))
+        if let lineups = summary?.lineups, lineups.count >= 2 {
+            for lineup in lineups {
+                let isHome = lineup.homeAway == "home" || lineup.id == match.homeId
+                let starters = Array(lineup.starters.prefix(11))
+                for (idx, player) in starters.enumerated() {
+                    let slot = formationSlot(index: idx, total: starters.count)
+                    let y = isHome ? (0.96 - slot.y * 0.44) : (0.04 + slot.y * 0.44)
+                    let x = 0.08 + slot.x * 0.84
+                    dots.append(PitchDot(id: "\(lineup.id)-\(player.id)",
+                                         point: CGPoint(x: x, y: y),
+                                         jersey: player.jersey,
+                                         shortName: player.name.split(separator: " ").last.map(String.init) ?? player.name,
+                                         isHome: isHome))
+                }
+            }
+        }
+        if dots.count < 22 {   // قبل إعلان التشكيلة: 11×11 بأرقام فقط
+            dots = []
+            for isHome in [true, false] {
+                for idx in 0..<11 {
+                    let slot = formationSlot(index: idx, total: 11)
+                    let y = isHome ? (0.96 - slot.y * 0.44) : (0.04 + slot.y * 0.44)
+                    dots.append(PitchDot(id: "\(isHome ? "h" : "a")-\(idx)",
+                                         point: CGPoint(x: 0.08 + slot.x * 0.84, y: y),
+                                         jersey: "\(idx + 1)", shortName: "", isHome: isHome))
+                }
             }
         }
         return dots
@@ -234,6 +205,189 @@ struct MatchDetailView: View {
         case 8: return (0.88, 0.55)
         case 9: return (0.35, 0.85)
         default: return (0.65, 0.85)
+        }
+    }
+
+    // MARK: ملعب حي — الكرة تنتقل من لاعب للاعب
+    private struct LivePitchView: View {
+        let players: [PitchDot]
+        let isLive: Bool
+        let homeName: String
+        let awayName: String
+        @State private var sequence: [Int] = []   // سلسلة المستلمين
+        @State private var startDate = Date()
+
+        private let passTime = 1.15   // زمن انتقال الكرة
+        private let holdTime = 0.85   // بقاؤها عند اللاعب قبل التمرير
+
+        var body: some View {
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                TimelineView(.animation) { timeline in
+                    let state = ballState(at: timeline.date)
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16)
+                            .fill(LinearGradient(colors: [Color(red: 0.05, green: 0.35, blue: 0.15),
+                                                          Color(red: 0.03, green: 0.25, blue: 0.10)],
+                                                 startPoint: .top, endPoint: .bottom))
+                        Path { p in
+                            p.addRect(CGRect(x: 10, y: 10, width: w - 20, height: h - 20))
+                            p.move(to: CGPoint(x: 10, y: h / 2))
+                            p.addLine(to: CGPoint(x: w - 10, y: h / 2))
+                            p.addEllipse(in: CGRect(x: w / 2 - 45, y: h / 2 - 45, width: 90, height: 90))
+                            p.addRect(CGRect(x: w / 2 - 70, y: 10, width: 140, height: 55))
+                            p.addRect(CGRect(x: w / 2 - 70, y: h - 65, width: 140, height: 55))
+                        }
+                        .stroke(Color.white.opacity(0.5), lineWidth: 1.5)
+
+                        // خط التمرير من الممرر إلى المستلم
+                        if isLive, let from = state.from, let to = state.to {
+                            Path { p in
+                                p.move(to: scaled(from.point, w, h))
+                                p.addLine(to: scaled(to.point, w, h))
+                            }
+                            .stroke(Color.yellow.opacity(state.passing ? 0.95 : 0.45),
+                                    style: StrokeStyle(lineWidth: 2.5, dash: [7, 5]))
+                        }
+
+                        ForEach(players) { dot in
+                            let isReceiver = isLive && state.to?.id == dot.id
+                            let isHolder = isLive && !state.passing && state.from?.id == dot.id
+                            VStack(spacing: 1) {
+                                ZStack {
+                                    if isReceiver || isHolder {
+                                        Circle().stroke(Color.yellow, lineWidth: 3)
+                                            .frame(width: 32, height: 32)
+                                    }
+                                    Circle().fill(dot.isHome ? Color.green : Color.orange)
+                                        .frame(width: 22, height: 22)
+                                        .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                                    Text(dot.jersey).font(.caption2.bold()).foregroundColor(.black)
+                                }
+                                if !dot.shortName.isEmpty {
+                                    Text(dot.shortName)
+                                        .font(.system(size: isReceiver ? 10 : 8,
+                                                      weight: isReceiver ? .bold : .regular))
+                                        .foregroundColor(isReceiver ? .yellow : .white)
+                                        .lineLimit(1).frame(width: 64)
+                                        .padding(.horizontal, isReceiver ? 4 : 0)
+                                        .background(isReceiver ? Color.black.opacity(0.55) : Color.clear,
+                                                    in: Capsule())
+                                }
+                            }
+                            .position(sway(dot, at: timeline.date, w, h))
+                        }
+
+                        // الكرة تسافر فعلياً بين اللاعبين
+                        Text("⚽").font(.title3)
+                            .shadow(color: .black.opacity(0.5), radius: 3, x: 0, y: 2)
+                            .position(scaled(state.ball, w, h))
+
+                        // شريط: من يمرر لمن
+                        if isLive, let from = state.from, let to = state.to {
+                            VStack {
+                                HStack(spacing: 6) {
+                                    Text("⚽").font(.caption)
+                                    Text(passLabel(from: from, to: to, passing: state.passing))
+                                        .font(.caption.bold()).foregroundColor(.white).lineLimit(1)
+                                }
+                                .padding(.horizontal, 10).padding(.vertical, 5)
+                                .background(Color.black.opacity(0.6), in: Capsule())
+                                Spacer()
+                            }
+                            .padding(.top, 14)
+                        }
+                    }
+                }
+            }
+            .onAppear { buildSequence(); startDate = Date() }
+            .onChange(of: players.map(\.id)) { _ in buildSequence(); startDate = Date() }
+        }
+
+        private func passLabel(from: PitchDot, to: PitchDot, passing: Bool) -> String {
+            let f = from.shortName.isEmpty ? (from.isHome ? homeName : awayName) : from.shortName
+            let t = to.shortName.isEmpty ? (to.isHome ? homeName : awayName) : to.shortName
+            if from.isHome != to.isHome { return passing ? "قطعها \(t)!" : "الكرة عند \(f)" }
+            return passing ? "\(f) يمرر إلى \(t)" : "الكرة عند \(f)"
+        }
+
+        private func scaled(_ p: CGPoint, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
+            CGPoint(x: p.x * w, y: p.y * h)
+        }
+
+        /// اهتزاز خفيف للاعبين حتى يبدو الملعب حياً
+        private func sway(_ dot: PitchDot, at date: Date, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
+            guard isLive else { return scaled(dot.point, w, h) }
+            let seed = Double(abs(dot.id.hashValue % 628)) / 100.0
+            let t = date.timeIntervalSince(startDate)
+            return CGPoint(x: dot.point.x * w + CGFloat(sin(t * 0.9 + seed)) * 3,
+                           y: dot.point.y * h + CGFloat(cos(t * 0.7 + seed)) * 3)
+        }
+
+        private struct BallState {
+            var ball: CGPoint
+            var from: PitchDot?
+            var to: PitchDot?
+            var passing: Bool
+        }
+
+        private func ballState(at date: Date) -> BallState {
+            guard isLive, sequence.count > 2, players.count == 22 else {
+                return BallState(ball: CGPoint(x: 0.5, y: 0.5), from: nil, to: nil, passing: false)
+            }
+            let cycle = passTime + holdTime
+            let elapsed = max(0, date.timeIntervalSince(startDate))
+            let step = Int(elapsed / cycle) % (sequence.count - 1)
+            let phase = elapsed.truncatingRemainder(dividingBy: cycle)
+            let from = players[sequence[step]]
+            let to = players[sequence[step + 1]]
+            if phase < holdTime {   // عند الممرر، يتحرك قليلاً بالكرة
+                let dribble = CGFloat(sin(phase / holdTime * .pi)) * 0.012
+                return BallState(ball: CGPoint(x: from.point.x + dribble, y: from.point.y - 0.018),
+                                 from: from, to: to, passing: false)
+            }
+            // التمريرة: انتقال سلس مع قوس خفيف
+            let raw = (phase - holdTime) / passTime
+            let t = CGFloat(raw * raw * (3 - 2 * raw))          // smoothstep
+            let dx = to.point.x - from.point.x, dy = to.point.y - from.point.y
+            let len = max(sqrt(dx * dx + dy * dy), 0.001)
+            let arc = sin(t * .pi) * 0.02
+            let ball = CGPoint(x: from.point.x + dx * t + (-dy / len) * arc,
+                               y: from.point.y + dy * t + (dx / len) * arc - 0.018)
+            return BallState(ball: ball, from: from, to: to, passing: true)
+        }
+
+        /// سلسلة تمريرات واقعية: غالباً لزملاء قريبين للأمام، وأحياناً قطع للخصم
+        private func buildSequence() {
+            guard players.count == 22 else { sequence = []; return }
+            var rng = SystemRandomNumberGenerator()
+            var seq: [Int] = []
+            var current = Int.random(in: 5...10, using: &rng)   // وسط المضيف
+            seq.append(current)
+            var sameTeamRun = 0
+            for _ in 0..<240 {
+                let holder = players[current]
+                let steal = sameTeamRun >= 5 && Int.random(in: 0..<4, using: &rng) == 0
+                let pool = players.indices.filter {
+                    $0 != current && (steal ? players[$0].isHome != holder.isHome
+                                            : players[$0].isHome == holder.isHome)
+                }
+                // ترجيح: الأقرب + المتقدم نحو مرمى الخصم
+                let scored = pool.map { i -> (Int, Double) in
+                    let d = hypot(Double(players[i].point.x - holder.point.x),
+                                  Double(players[i].point.y - holder.point.y))
+                    let forward = holder.isHome ? Double(holder.point.y - players[i].point.y)
+                                                : Double(players[i].point.y - holder.point.y)
+                    let score = 1.0 / (0.08 + d) + max(forward, 0) * 2.2
+                                + Double.random(in: 0...1.6, using: &rng)
+                    return (i, score)
+                }
+                let next = scored.max(by: { $0.1 < $1.1 })?.0 ?? current
+                sameTeamRun = players[next].isHome == holder.isHome ? sameTeamRun + 1 : 0
+                seq.append(next)
+                current = next
+            }
+            sequence = seq
         }
     }
 
