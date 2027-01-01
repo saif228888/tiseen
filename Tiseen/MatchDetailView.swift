@@ -52,7 +52,7 @@ struct MatchDetailView: View {
                         }
                     }
                     infoSection
-                    Text("النتائج والمواعيد من بيانات ESPN العامة وتتحدث كل 30 ثانية. المشاهدة عبر القنوات والمنصات الرسمية فقط.")
+                    Text("النتائج والمواعيد من بيانات ESPN العامة وتتحدث كل ثانية. المشاهدة عبر القنوات والمنصات الرسمية فقط.")
                         .font(.footnote).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }
@@ -65,7 +65,7 @@ struct MatchDetailView: View {
         .task {
             await load()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 await load()
             }
         }

@@ -3,33 +3,38 @@ import Foundation
 /// 12 مصدر بيانات مع انتقال تلقائي عند تعطل أي مصدر.
 enum DataService {
     private(set) static var lastSource = "ESPN"
+    private(set) static var sourceStatus: [String: Int] = [:]
 
+    private static var cache: [Int: (Date, [MatchItem])] = [:]
     static func fetchMatches(dayOffset: Int) async -> [MatchItem] {
-        let espn = await ESPNService.fetchMatches(dayOffset: dayOffset)
-        if !espn.isEmpty { lastSource = "ESPN"; return espn }
-        let s365 = await ExtraSources.scores365(dayOffset)
-        if !s365.isEmpty { lastSource = "365Scores"; return s365 }
-        let fifa = await ExtraSources.fifa(dayOffset)
-        if !fifa.isEmpty { lastSource = "FIFA"; return fifa }
-        let uefa = await ExtraSources.uefa(dayOffset)
-        if !uefa.isEmpty { lastSource = "UEFA"; return uefa }
-        let sportsDB = await SportsDBService.fetchMatches(dayOffset: dayOffset)
-        if !sportsDB.isEmpty { lastSource = "TheSportsDB"; return sportsDB }
-        let openLiga = await OpenLigaService.fetchMatches(dayOffset: dayOffset)
-        if !openLiga.isEmpty { lastSource = "OpenLigaDB"; return openLiga }
-        let fpl = await ExtraSources.fpl(dayOffset)
-        if !fpl.isEmpty { lastSource = "Fantasy Premier League"; return fpl }
-        let of = await ExtraSources.openFootball(dayOffset)
-        if !of.isEmpty { lastSource = "OpenFootball"; return of }
-        let fduk = await ExtraSources.footballDataUK(dayOffset)
-        if !fduk.isEmpty { lastSource = "Football-Data.co.uk"; return fduk }
-        let fbref = await ExtraSources.fbref(dayOffset)
-        if !fbref.isEmpty { lastSource = "FBref"; return fbref }
-        let sky = await ExtraSources.skySports(dayOffset)
-        if !sky.isEmpty { lastSource = "Sky Sports"; return sky }
-        let lsf = await ExtraSources.liveScoreFootball(dayOffset)
-        if !lsf.isEmpty { lastSource = "LiveScoreFootball"; return lsf }
-        return []
+        if let c = cache[dayOffset], Date().timeIntervalSince(c.0) < 5 { return c.1 }
+        async let a1 = ESPNService.fetchMatches(dayOffset: dayOffset)
+        async let a2 = ExtraSources.scores365(dayOffset)
+        async let a3 = ExtraSources.fifa(dayOffset)
+        async let a4 = ExtraSources.uefa(dayOffset)
+        async let a5 = SportsDBService.fetchMatches(dayOffset: dayOffset)
+        async let a6 = OpenLigaService.fetchMatches(dayOffset: dayOffset)
+        async let a7 = ExtraSources.fpl(dayOffset)
+        async let a8 = ExtraSources.openFootball(dayOffset)
+        async let a9 = ExtraSources.footballDataUK(dayOffset)
+        async let a10 = ExtraSources.fbref(dayOffset)
+        async let a11 = ExtraSources.skySports(dayOffset)
+        async let a12 = ExtraSources.liveScoreFootball(dayOffset)
+        let all = await [("ESPN", a1), ("365Scores", a2), ("FIFA", a3), ("UEFA", a4),
+                         ("TheSportsDB", a5), ("OpenLigaDB", a6), ("Fantasy Premier League", a7),
+                         ("OpenFootball", a8), ("Football-Data.co.uk", a9), ("FBref", a10),
+                         ("Sky Sports", a11), ("LiveScoreFootball", a12)]
+        sourceStatus = Dictionary(uniqueKeysWithValues: all.map { ($0.0, $0.1.count) })
+        lastSource = all.first(where: { !$0.1.isEmpty })?.0 ?? "—"
+        var seen = Set<String>(); var merged: [MatchItem] = []
+        for (_, items) in all {
+            for m in items {
+                let key = "\(m.homeName.lowercased())|\(m.awayName.lowercased())"
+                if seen.insert(key).inserted { merged.append(m) }
+            }
+        }
+        cache[dayOffset] = (Date(), merged)
+        return merged
     }
 
     static func fetchStandings(league: League) async -> [StandingRow] {

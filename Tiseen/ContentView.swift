@@ -43,7 +43,7 @@ struct ContentView: View {
         .task {
             await load()
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
                 await load(silent: true)
             }
         }
@@ -171,7 +171,7 @@ struct LiveTab: View {
                 if matches.isEmpty {
                     EmptyStateView(L.t("noLive"),
                         systemImage: "dot.radiowaves.left.and.right",
-                        desc: "تظهر هنا المباريات الجارية وتتحدث كل 30 ثانية")
+                        desc: "تظهر هنا المباريات الجارية وتتحدث كل ثانية")
                 } else {
                     ScrollView {
                         VStack(spacing: 14) {
