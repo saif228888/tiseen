@@ -12,14 +12,16 @@ struct ContentView: View {
         TabView {
             MatchesTab(matches: matches, loading: loading, dayOffset: $dayOffset,
                        favoriteVersion: $favoriteVersion) { await load() }
-                .tabItem { Label("المباريات", systemImage: "soccerball") }
+                .tabItem { Label(L.t("matches"), systemImage: "soccerball") }
             LiveTab(matches: matches.filter(\.isLive), loading: loading)
-                .tabItem { Label("مباشرة", systemImage: "dot.radiowaves.left.and.right") }
+                .tabItem { Label(L.t("live"), systemImage: "dot.radiowaves.left.and.right") }
                 .badge(matches.filter(\.isLive).count)
             StandingsTab()
-                .tabItem { Label("الترتيب", systemImage: "list.number") }
+                .tabItem { Label(L.t("standings"), systemImage: "list.number") }
             FavoritesTab(matches: matches, favoriteVersion: $favoriteVersion)
-                .tabItem { Label("المفضلة", systemImage: "star.fill") }
+                .tabItem { Label(L.t("favorites"), systemImage: "star.fill") }
+            SettingsTab()
+                .tabItem { Label(L.t("settings"), systemImage: "gearshape.fill") }
         }
         .tint(.green)
         .task {
@@ -34,7 +36,8 @@ struct ContentView: View {
 
     private func load(silent: Bool = false) async {
         if !silent { loading = true }
-        matches = await ESPNService.fetchMatches(dayOffset: dayOffset)
+        matches = await DataService.fetchMatches(dayOffset: dayOffset)
+        GoalNotifier.check(matches: matches)
         loading = false
     }
 }
@@ -68,14 +71,14 @@ struct MatchesTab: View {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 if loading && matches.isEmpty {
-                    ProgressView("جارٍ جلب المباريات…").tint(.green)
+                    ProgressView(L.t("loading")).tint(.green)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
                             dayPicker
                             leagueChips
                             if filtered.isEmpty {
-                                ContentUnavailableView("لا مباريات", systemImage: "soccerball",
+                                ContentUnavailableView(L.t("noMatches"), systemImage: "soccerball",
                                     description: Text("جرّب يوماً آخر أو اسحب للتحديث"))
                                     .padding(.top, 40)
                             }
@@ -84,11 +87,11 @@ struct MatchesTab: View {
                                 ForEach(live) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
                             }
                             if !upcoming.isEmpty {
-                                sectionTitle("القادمة — بتوقيت بغداد")
+                                sectionTitle(L.t("upcoming"))
                                 ForEach(upcoming) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
                             }
                             if !finished.isEmpty {
-                                sectionTitle("انتهت")
+                                sectionTitle(L.t("finished"))
                                 ForEach(finished) { MatchCard(match: $0, favoriteVersion: $favoriteVersion) }
                             }
                         }
@@ -98,7 +101,7 @@ struct MatchesTab: View {
                 }
             }
             .navigationTitle("تسعين ⚽")
-            .searchable(text: $search, prompt: "ابحث عن فريق")
+            .searchable(text: $search, prompt: L.t("search"))
             .toolbar {
                 Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }
             }
@@ -107,9 +110,9 @@ struct MatchesTab: View {
 
     private var dayPicker: some View {
         Picker("اليوم", selection: $dayOffset) {
-            Text("أمس").tag(-1)
-            Text("اليوم").tag(0)
-            Text("باجر").tag(1)
+            Text(L.t("yesterday")).tag(-1)
+            Text(L.t("today")).tag(0)
+            Text(L.t("tomorrow")).tag(1)
         }
         .pickerStyle(.segmented)
     }
@@ -117,7 +120,7 @@ struct MatchesTab: View {
     private var leagueChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip("الكل", selectedLeague == nil) { selectedLeague = nil }
+                chip(L.t("all"), selectedLeague == nil) { selectedLeague = nil }
                 ForEach(League.all) { league in
                     chip(league.nameAr, selectedLeague == league) { selectedLeague = league }
                 }
@@ -150,7 +153,7 @@ struct LiveTab: View {
             ZStack {
                 tiseenBG.ignoresSafeArea()
                 if matches.isEmpty {
-                    ContentUnavailableView("لا مباريات مباشرة الآن",
+                    ContentUnavailableView(L.t("noLive"),
                         systemImage: "dot.radiowaves.left.and.right",
                         description: Text("تظهر هنا المباريات الجارية وتتحدث كل 30 ثانية"))
                 } else {
@@ -170,7 +173,7 @@ struct LiveTab: View {
 // MARK: - تبويب الترتيب
 
 struct StandingsTab: View {
-    @State private var league: League = League.all[1]   // الإسباني افتراضياً
+    @State private var league: League = League.all.first { $0.id == AppSettings.defaultLeagueId } ?? League.all[1]
     @State private var rows: [StandingRow] = []
     @State private var loading = true
 
@@ -212,7 +215,7 @@ struct StandingsTab: View {
                 }
                 .padding(.top)
             }
-            .navigationTitle("الترتيب")
+            .navigationTitle(L.t("standings"))
         }
         .task { await load() }
         .onChange(of: league) { _, _ in Task { await load() } }
@@ -220,7 +223,7 @@ struct StandingsTab: View {
 
     private func load() async {
         loading = true
-        rows = await ESPNService.fetchStandings(league: league)
+        rows = await DataService.fetchStandings(league: league)
         loading = false
     }
 
@@ -287,13 +290,13 @@ struct FavoritesTab: View {
                                 description: Text("اضغط النجمة على أي مباراة لإضافة فريقك"))
                                 .padding(.top, 40)
                         } else {
-                            Text("فرقك").font(.headline).foregroundStyle(.green)
+                            Text(L.t("yourTeams")).font(.headline).foregroundStyle(.green)
                             ForEach(teams, id: \.self) { team in
                                 HStack {
                                     Image(systemName: "star.fill").foregroundStyle(.yellow)
                                     Text(TeamNames.arabic(team)).bold()
                                     Spacer()
-                                    Button("إزالة") {
+                                    Button(L.t("remove")) {
                                         Favorites.toggle(team: team)
                                         favoriteVersion += 1
                                     }
@@ -303,7 +306,7 @@ struct FavoritesTab: View {
                                 .background(Color.white.opacity(0.06),
                                             in: RoundedRectangle(cornerRadius: 14))
                             }
-                            Text("مبارياتهم").font(.headline).foregroundStyle(.green)
+                            Text(L.t("theirMatches")).font(.headline).foregroundStyle(.green)
                             if favoriteMatches.isEmpty {
                                 Text("لا مباريات لفرقك في هذا اليوم")
                                     .foregroundStyle(.secondary)
@@ -336,7 +339,7 @@ struct MatchCard: View {
                     if match.isLive {
                         Text("🔴 \(match.clock)").font(.caption.bold()).foregroundStyle(.red)
                     } else if match.isFinished {
-                        Text("انتهت").font(.caption).foregroundStyle(.secondary)
+                        Text(L.t("finished")).font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text(match.kickoffBaghdad).font(.caption.bold()).foregroundStyle(.green)
                     }

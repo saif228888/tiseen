@@ -278,7 +278,7 @@ struct MatchDetailView: View {
     private var lineupsTab: some View {
         VStack(spacing: 16) {
             let lineups = summary?.lineups ?? []
-            if lineups.isEmpty {
+            if lineups.isEmpty || lineups.allSatisfy({ $0.players.isEmpty }) {
                 emptyText("التشكيلات لم تُعلن بعد. تظهر عادة قبل ساعة من انطلاق المباراة.")
             } else {
                 ForEach(lineups) { lineup in

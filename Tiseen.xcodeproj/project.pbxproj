@@ -12,6 +12,9 @@
 		AA0000000000000000000013 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000003 /* Models.swift */; };
 		AA0000000000000000000014 /* ESPNService.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000004 /* ESPNService.swift */; };
 		AA0000000000000000000015 /* MatchDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000005 /* MatchDetailView.swift */; };
+		AA0000000000000000000017 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008 /* Settings.swift */; };
+		AA0000000000000000000018 /* DataSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000009 /* DataSources.swift */; };
+		AA0000000000000000000019 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* L10n.swift */; };
 		AA0000000000000000000016 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000006 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
@@ -21,6 +24,9 @@
 		AA0000000000000000000003 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		AA0000000000000000000004 /* ESPNService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ESPNService.swift; sourceTree = "<group>"; };
 		AA0000000000000000000005 /* MatchDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MatchDetailView.swift; sourceTree = "<group>"; };
+		AA0000000000000000000008 /* Settings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Settings.swift; sourceTree = "<group>"; };
+		AA0000000000000000000009 /* DataSources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DataSources.swift; sourceTree = "<group>"; };
+		AA0000000000000000000010 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
 		AA0000000000000000000006 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AA0000000000000000000007 /* Tiseen.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tiseen.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
@@ -52,6 +58,9 @@
 				AA0000000000000000000003 /* Models.swift */,
 				AA0000000000000000000004 /* ESPNService.swift */,
 				AA0000000000000000000005 /* MatchDetailView.swift */,
+				AA0000000000000000000008 /* Settings.swift */,
+				AA0000000000000000000009 /* DataSources.swift */,
+				AA0000000000000000000010 /* L10n.swift */,
 				AA0000000000000000000006 /* Assets.xcassets */,
 			);
 			path = Tiseen;
@@ -124,7 +133,10 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA0000000000000000000016 /* Assets.xcassets in Resources */,
+				AA0000000000000000000017 /* Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000008 /* Settings.swift */; };
+		AA0000000000000000000018 /* DataSources.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000009 /* DataSources.swift */; };
+		AA0000000000000000000019 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA0000000000000000000010 /* L10n.swift */; };
+		AA0000000000000000000016 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -140,6 +152,9 @@
 				AA0000000000000000000013 /* Models.swift in Sources */,
 				AA0000000000000000000014 /* ESPNService.swift in Sources */,
 				AA0000000000000000000015 /* MatchDetailView.swift in Sources */,
+				AA0000000000000000000017 /* Settings.swift in Sources */,
+				AA0000000000000000000018 /* DataSources.swift in Sources */,
+				AA0000000000000000000019 /* L10n.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -191,7 +206,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -204,7 +219,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
+				MARKETING_VERSION = 2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.saif.tiseen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -218,7 +233,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 3;
+				CURRENT_PROJECT_VERSION = 4;
 				DEVELOPMENT_TEAM = "";
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
@@ -231,7 +246,7 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 2.0;
+				MARKETING_VERSION = 2.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.saif.tiseen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = YES;
