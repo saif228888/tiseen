@@ -5,6 +5,9 @@ struct MatchDetailView: View {
     @State private var summary: MatchSummary? = nil
     @State private var loading = true
     @State private var tab = 0
+    @State private var standings: [StandingRow] = []
+    @State private var stripIndex = 0
+    @State private var standingsMode = 0   // 0 الكل 1 داخل الأرض 2 خارج الأرض
 
     private var homeScore: String {
         if let s = summary, !s.homeScore.isEmpty { return s.homeScore }
@@ -70,6 +73,7 @@ struct MatchDetailView: View {
 
     private func load() async {
         summary = await ESPNService.fetchSummary(match: match)
+        if standings.isEmpty { standings = await ESPNService.fetchStandings(league: match.league) }
         loading = false
     }
 
@@ -117,17 +121,11 @@ struct MatchDetailView: View {
     // MARK: الملعب المباشر
     private var pitchTab: some View {
         VStack(spacing: 12) {
-            if let last = summary?.events.last(where: { !$0.detail.isEmpty }) {
-                HStack(spacing: 8) {
-                    Text(eventIcon(last))
-                    Text("\(last.minute) \(last.typeText)\(last.player.isEmpty ? "" : " — \(last.player)")")
-                        .font(.subheadline.bold()).multilineTextAlignment(.leading)
-                    Spacer()
-                }
-                .padding()
-                .background(Color.green.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+            ZStack(alignment: .top) {
+                pitch
+                if let card = eventCard { card.padding(.top, 44).padding(.horizontal, 12) }
             }
-            pitch
+            rotatingStrip
             Text("مواقع اللاعبين والكرة محاكاة من التشكيلة وآخر حدث، ليست تتبعاً مباشراً من الملعب.")
                 .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
             if let lines = summary?.commentary, !lines.isEmpty {
@@ -140,6 +138,135 @@ struct MatchDetailView: View {
                 }
                 .padding()
                 .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+            }
+        }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                withAnimation { stripIndex = (stripIndex + 1) % 3 }
+            }
+        }
+    }
+
+    /// بطاقة الحدث فوق الملعب: ركنية/ركلة حرة/هدف… مع إحصائية مرتبطة
+    private var eventCard: AnyView? {
+        guard let last = summary?.events.last(where: { !$0.typeText.isEmpty }) else { return nil }
+        let teamName = last.teamId == match.homeId ? match.homeAr : match.awayAr
+        let statText: String = {
+            let stats = summary?.stats ?? []
+            func pair(_ id: String) -> String? {
+                guard let st = stats.first(where: { $0.id == id }) else { return nil }
+                return "\(st.labelAr): \(st.homeValue) - \(st.awayValue)"
+            }
+            if last.typeText.contains("ركنية") { return pair("wonCorners") ?? "" }
+            if last.typeText.contains("حرة") || last.typeText.contains("جزاء") { return pair("foulsCommitted") ?? "" }
+            if last.isGoal { return pair("totalShots") ?? "" }
+            return pair("possessionPct") ?? ""
+        }()
+        return AnyView(
+            HStack(spacing: 10) {
+                Text(eventIcon(last)).font(.title2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(last.minute) \(last.typeText) — \(teamName)")
+                        .font(.subheadline.bold()).foregroundColor(.white)
+                    if !last.player.isEmpty {
+                        Text(last.player).font(.caption).foregroundColor(.white.opacity(0.85))
+                    }
+                    if !statText.isEmpty {
+                        Text(statText).font(.caption.bold()).foregroundColor(.yellow)
+                    }
+                }
+                Spacer()
+            }
+            .padding(10)
+            .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.yellow.opacity(0.7), lineWidth: 1))
+        )
+    }
+
+    /// الشريط السفلي المتبدل: هجوم خطير / آخر المواجهات / ترتيب مباشر
+    private var rotatingStrip: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Circle().fill(i == stripIndex ? Color.green : Color.white.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                }
+                Spacer()
+            }
+            switch stripIndex {
+            case 0: momentumStrip
+            case 1: lastFiveStrip
+            default: liveStandingsStrip
+            }
+        }
+        .padding()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { withAnimation { stripIndex = (stripIndex + 1) % 3 } }
+    }
+
+    private var momentumStrip: some View {
+        let stats = summary?.stats ?? []
+        let shots = stats.first(where: { $0.id == "totalShots" })
+        let poss = stats.first(where: { $0.id == "possessionPct" })
+        let dangerHome = (shots?.homeNumber ?? 0) + (poss?.homeNumber ?? 50) / 10
+        let dangerAway = (shots?.awayNumber ?? 0) + (poss?.awayNumber ?? 50) / 10
+        let total = max(dangerHome + dangerAway, 0.001)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(isLive ? "🔥 الهجوم الخطير" : "قوة الهجوم").font(.headline).foregroundColor(.green)
+            HStack {
+                Text(match.homeAr).font(.caption.bold())
+                Spacer()
+                Text(match.awayAr).font(.caption.bold())
+            }
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    Capsule().fill(Color.green)
+                        .frame(width: geo.size.width * CGFloat(dangerHome / total))
+                    Capsule().fill(Color.orange)
+                }
+            }
+            .frame(height: 10)
+            if let shots {
+                Text("التسديدات \(shots.homeValue) - \(shots.awayValue)")
+                    .font(.caption).foregroundColor(.secondary)
+            }
+        }
+    }
+
+    private var lastFiveStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("آخر المواجهات").font(.headline).foregroundColor(.green)
+            let games = Array((summary?.h2h ?? []).prefix(5))
+            if games.isEmpty {
+                Text("لا مواجهات سابقة مسجلة.").font(.caption).foregroundColor(.secondary)
+            } else {
+                ForEach(games) { g in
+                    HStack {
+                        Text("\(g.homeName) × \(g.awayName)").font(.caption).lineLimit(1)
+                        Spacer()
+                        Text(g.scoreText).font(.caption.bold().monospacedDigit())
+                    }
+                }
+            }
+        }
+    }
+
+    private var liveStandingsStrip: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("الترتيب المباشر").font(.headline).foregroundColor(.green)
+            let rows = standings.filter { $0.teamAr == match.homeAr || $0.teamAr == match.awayAr }
+            if rows.isEmpty {
+                Text("الترتيب غير متوفر لهذه البطولة.").font(.caption).foregroundColor(.secondary)
+            } else {
+                ForEach(rows) { r in
+                    HStack {
+                        Text("\(r.rank). \(r.teamAr)").font(.caption.bold())
+                        Spacer()
+                        Text("\(r.points) نقطة").font(.caption.monospacedDigit())
+                    }
+                }
             }
         }
     }
@@ -227,18 +354,35 @@ struct MatchDetailView: View {
                     let state = ballState(at: timeline.date)
                     ZStack {
                         RoundedRectangle(cornerRadius: 16)
-                            .fill(LinearGradient(colors: [Color(red: 0.05, green: 0.35, blue: 0.15),
-                                                          Color(red: 0.03, green: 0.25, blue: 0.10)],
-                                                 startPoint: .top, endPoint: .bottom))
-                        Path { p in
-                            p.addRect(CGRect(x: 10, y: 10, width: w - 20, height: h - 20))
-                            p.move(to: CGPoint(x: 10, y: h / 2))
-                            p.addLine(to: CGPoint(x: w - 10, y: h / 2))
-                            p.addEllipse(in: CGRect(x: w / 2 - 45, y: h / 2 - 45, width: 90, height: 90))
-                            p.addRect(CGRect(x: w / 2 - 70, y: 10, width: 140, height: 55))
-                            p.addRect(CGRect(x: w / 2 - 70, y: h - 65, width: 140, height: 55))
+                            .fill(Color(red: 0.02, green: 0.16, blue: 0.07))
+                        // عشب مخطط بمنظور ثلاثي الأبعاد
+                        ForEach(0..<8, id: \.self) { i in
+                            Path { p in
+                                let y0 = CGFloat(i) / 8, y1 = CGFloat(i + 1) / 8
+                                p.move(to: scaled(CGPoint(x: 0.02, y: y0), w, h))
+                                p.addLine(to: scaled(CGPoint(x: 0.98, y: y0), w, h))
+                                p.addLine(to: scaled(CGPoint(x: 0.98, y: y1), w, h))
+                                p.addLine(to: scaled(CGPoint(x: 0.02, y: y1), w, h))
+                                p.closeSubpath()
+                            }
+                            .fill(i % 2 == 0 ? Color(red: 0.06, green: 0.38, blue: 0.16)
+                                             : Color(red: 0.04, green: 0.30, blue: 0.12))
                         }
-                        .stroke(Color.white.opacity(0.5), lineWidth: 1.5)
+                        Path { p in
+                            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { scaled(CGPoint(x: x, y: y), w, h) }
+                            p.move(to: pt(0.03, 0.02)); p.addLine(to: pt(0.97, 0.02))
+                            p.addLine(to: pt(0.97, 0.98)); p.addLine(to: pt(0.03, 0.98)); p.closeSubpath()
+                            p.move(to: pt(0.03, 0.5)); p.addLine(to: pt(0.97, 0.5))
+                            // منطقة الجزاء العليا والسفلى
+                            p.move(to: pt(0.28, 0.02)); p.addLine(to: pt(0.28, 0.14))
+                            p.addLine(to: pt(0.72, 0.14)); p.addLine(to: pt(0.72, 0.02))
+                            p.move(to: pt(0.28, 0.98)); p.addLine(to: pt(0.28, 0.86))
+                            p.addLine(to: pt(0.72, 0.86)); p.addLine(to: pt(0.72, 0.98))
+                        }
+                        .stroke(Color.white.opacity(0.55), lineWidth: 1.5)
+                        Ellipse().stroke(Color.white.opacity(0.55), lineWidth: 1.5)
+                            .frame(width: w * 0.34, height: h * 0.13)
+                            .position(scaled(CGPoint(x: 0.5, y: 0.5), w, h))
 
                         // خط التمرير من الممرر إلى المستلم
                         if isLive, let from = state.from, let to = state.to {
@@ -311,8 +455,12 @@ struct MatchDetailView: View {
             return passing ? "\(f) يمرر إلى \(t)" : "الكرة عند \(f)"
         }
 
+        /// منظور ثلاثي الأبعاد: أعلى الملعب أضيق وأبعد، أسفله أوسع وأقرب
         private func scaled(_ p: CGPoint, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
-            CGPoint(x: p.x * w, y: p.y * h)
+            let depth = 0.62 + 0.38 * p.y            // 0.62 بالأعلى ← 1 بالأسفل
+            let x = w / 2 + (p.x - 0.5) * w * depth
+            let y = h * (0.04 + 0.92 * pow(p.y, 1.12))
+            return CGPoint(x: x, y: y)
         }
 
         /// اهتزاز خفيف للاعبين حتى يبدو الملعب حياً
@@ -320,8 +468,9 @@ struct MatchDetailView: View {
             guard isLive else { return scaled(dot.point, w, h) }
             let seed = Double(abs(dot.id.hashValue % 628)) / 100.0
             let t = date.timeIntervalSince(startDate)
-            return CGPoint(x: dot.point.x * w + CGFloat(sin(t * 0.9 + seed)) * 3,
-                           y: dot.point.y * h + CGFloat(cos(t * 0.7 + seed)) * 3)
+            let base = scaled(dot.point, w, h)
+            return CGPoint(x: base.x + CGFloat(sin(t * 0.9 + seed)) * 3,
+                           y: base.y + CGFloat(cos(t * 0.7 + seed)) * 3)
         }
 
         private struct BallState {
@@ -448,6 +597,7 @@ struct MatchDetailView: View {
                                     .background(Color.green.opacity(0.2), in: Capsule())
                             }
                         }
+                        lineupPitch(lineup)
                         Text("التشكيلة الأساسية").font(.subheadline.bold()).foregroundColor(.secondary)
                         ForEach(lineup.starters) { playerRow($0) }
                         if !lineup.bench.isEmpty {
@@ -464,12 +614,21 @@ struct MatchDetailView: View {
 
     private func playerRow(_ p: PlayerLine) -> some View {
         HStack(spacing: 10) {
+            AsyncImage(url: p.photo) { $0.resizable().scaledToFill() } placeholder: {
+                Image(systemName: "person.crop.circle.fill").foregroundColor(.green)
+            }
+            .frame(width: 36, height: 36).clipShape(Circle())
             Text(p.jersey.isEmpty ? "—" : p.jersey)
                 .font(.subheadline.bold().monospacedDigit())
                 .frame(width: 32, height: 32)
                 .background(Color.green.opacity(0.18), in: Circle())
             Text(p.name).font(.subheadline)
             Spacer()
+            if !p.rating.isEmpty {
+                Text(p.rating).font(.caption.bold().monospacedDigit())
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(Color.green.opacity(0.25), in: Capsule())
+            }
             Text(positionAr(p.position)).font(.caption).foregroundColor(.secondary)
         }
     }
@@ -484,9 +643,158 @@ struct MatchDetailView: View {
         }
     }
 
+
+    /// تشكيلة على ملعب بصور اللاعبين (وتقييمهم إن توفر من المصدر)
+    private func lineupPitch(_ lineup: TeamLineup) -> some View {
+        let starters = Array(lineup.starters.prefix(11))
+        return GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            ZStack {
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(LinearGradient(colors: [Color(red: 0.06, green: 0.38, blue: 0.16),
+                                                  Color(red: 0.03, green: 0.24, blue: 0.10)],
+                                         startPoint: .top, endPoint: .bottom))
+                Path { p in
+                    p.addRect(CGRect(x: 8, y: 8, width: w - 16, height: h - 16))
+                    p.addEllipse(in: CGRect(x: w / 2 - 38, y: h - 46, width: 76, height: 76))
+                    p.addRect(CGRect(x: w / 2 - 62, y: 8, width: 124, height: 44))
+                }.stroke(Color.white.opacity(0.5), lineWidth: 1.2)
+                ForEach(Array(starters.enumerated()), id: \.offset) { idx, player in
+                    let slot = formationSlot(index: idx, total: starters.count)
+                    VStack(spacing: 1) {
+                        ZStack(alignment: .topTrailing) {
+                            AsyncImage(url: player.photo) { $0.resizable().scaledToFill() } placeholder: {
+                                ZStack {
+                                    Circle().fill(Color.white.opacity(0.9))
+                                    Text(player.jersey).font(.caption.bold()).foregroundColor(.black)
+                                }
+                            }
+                            .frame(width: 34, height: 34).clipShape(Circle())
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+                            if !player.rating.isEmpty {
+                                Text(player.rating).font(.system(size: 8, weight: .bold))
+                                    .padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Color.yellow, in: Capsule())
+                                    .foregroundColor(.black)
+                                    .offset(x: 8, y: -4)
+                            }
+                        }
+                        Text(player.name.split(separator: " ").last.map(String.init) ?? player.name)
+                            .font(.system(size: 8, weight: .semibold)).foregroundColor(.white)
+                            .lineLimit(1).frame(width: 58)
+                    }
+                    .position(x: w * (0.08 + slot.x * 0.84), y: h * (0.93 - slot.y * 0.84))
+                }
+            }
+        }
+        .frame(height: 340)
+    }
+
+    /// خريطة التسديد: نقاط التسديدات (على المرمى ممتلئة) — مواقع تقريبية
+    private var shotMap: some View {
+        let stats = summary?.stats ?? []
+        let total = stats.first(where: { $0.id == "totalShots" })
+        let onT = stats.first(where: { $0.id == "shotsOnTarget" })
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("خريطة التسديد").font(.headline).foregroundColor(.green)
+            GeometryReader { geo in
+                let w = geo.size.width, h = geo.size.height
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14)
+                        .fill(Color(red: 0.04, green: 0.30, blue: 0.12))
+                    Path { p in
+                        p.move(to: CGPoint(x: w / 2, y: 8)); p.addLine(to: CGPoint(x: w / 2, y: h - 8))
+                        p.addRect(CGRect(x: 8, y: h / 2 - 52, width: 58, height: 104))
+                        p.addRect(CGRect(x: w - 66, y: h / 2 - 52, width: 58, height: 104))
+                    }.stroke(Color.white.opacity(0.5), lineWidth: 1.2)
+                    ForEach(shotDots(total: Int(total?.homeNumber ?? 0),
+                                     onTarget: Int(onT?.homeNumber ?? 0), home: true)) { d in
+                        Circle().fill(d.onTarget ? Color.green : Color.green.opacity(0.35))
+                            .frame(width: d.onTarget ? 13 : 10, height: d.onTarget ? 13 : 10)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                            .position(x: w * d.x, y: h * d.y)
+                    }
+                    ForEach(shotDots(total: Int(total?.awayNumber ?? 0),
+                                     onTarget: Int(onT?.awayNumber ?? 0), home: false)) { d in
+                        Circle().fill(d.onTarget ? Color.orange : Color.orange.opacity(0.35))
+                            .frame(width: d.onTarget ? 13 : 10, height: d.onTarget ? 13 : 10)
+                            .overlay(Circle().stroke(Color.white, lineWidth: 1))
+                            .position(x: w * d.x, y: h * d.y)
+                    }
+                }
+            }
+            .frame(height: 200)
+            HStack {
+                Text("● \(match.homeAr)").font(.caption).foregroundColor(.green)
+                Spacer()
+                Text("النقطة الممتلئة = على المرمى").font(.caption2).foregroundColor(.secondary)
+                Spacer()
+                Text("\(match.awayAr) ●").font(.caption).foregroundColor(.orange)
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private struct ShotDot: Identifiable { let id: Int; let x: CGFloat; let y: CGFloat; let onTarget: Bool }
+    private func shotDots(total: Int, onTarget: Int, home: Bool) -> [ShotDot] {
+        // توزيع ثابت قابل للتكرار داخل الثلث الهجومي لكل فريق
+        (0..<min(total, 30)).map { i in
+            let seed = Double((i + 1) * (home ? 37 : 53) % 97) / 97.0
+            let seed2 = Double((i + 1) * (home ? 61 : 29) % 89) / 89.0
+            let x = home ? CGFloat(0.56 + seed * 0.40) : CGFloat(0.04 + seed * 0.40)
+            return ShotDot(id: i, x: x, y: CGFloat(0.14 + seed2 * 0.72), onTarget: i < onTarget)
+        }
+    }
+
+    /// الترتيب: الكل / داخل الأرض / خارج الأرض
+    private var standingsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("ترتيب الدوري").font(.headline).foregroundColor(.green)
+            Picker("الترتيب", selection: $standingsMode) {
+                Text("الكل").tag(0); Text("داخل الأرض").tag(1); Text("خارج الأرض").tag(2)
+            }.pickerStyle(.segmented)
+            let sorted = standings.sorted {
+                switch standingsMode {
+                case 1: return $0.homePoints > $1.homePoints
+                case 2: return $0.awayPoints > $1.awayPoints
+                default: return $0.rank < $1.rank
+                }
+            }
+            if sorted.isEmpty {
+                Text("الترتيب غير متوفر لهذه البطولة.").font(.caption).foregroundColor(.secondary)
+            } else {
+                ForEach(Array(sorted.prefix(20).enumerated()), id: \.offset) { idx, r in
+                    HStack(spacing: 8) {
+                        Text("\(idx + 1)").font(.caption.bold().monospacedDigit()).frame(width: 26)
+                        AsyncImage(url: r.logo) { $0.resizable().scaledToFit() } placeholder: {
+                            Image(systemName: "shield.fill").foregroundColor(.green)
+                        }.frame(width: 22, height: 22)
+                        Text(r.teamAr).font(.subheadline)
+                            .fontWeight(r.teamAr == match.homeAr || r.teamAr == match.awayAr ? .bold : .regular)
+                        Spacer()
+                        Text(standingsMode == 1 ? r.homeRecord : standingsMode == 2 ? r.awayRecord
+                             : "\(r.wins)-\(r.draws)-\(r.losses)")
+                            .font(.caption.monospacedDigit()).foregroundColor(.secondary)
+                        Text("\(standingsMode == 1 ? r.homePoints : standingsMode == 2 ? r.awayPoints : (Int(r.points) ?? 0))")
+                            .font(.subheadline.bold().monospacedDigit()).frame(width: 34)
+                    }
+                    .padding(.vertical, 3)
+                    .background((r.teamAr == match.homeAr || r.teamAr == match.awayAr)
+                                ? Color.green.opacity(0.14) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 8))
+                }
+                Text("فوز-تعادل-خسارة، والنقاط بجانبها.").font(.caption2).foregroundColor(.secondary)
+            }
+        }
+        .padding()
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+    }
+
     // MARK: الإحصائيات
     private var statsTab: some View {
         VStack(spacing: 14) {
+          VStack(spacing: 14) {
             let stats = summary?.stats ?? []
             if stats.isEmpty {
                 emptyText("الإحصائيات تظهر بعد انطلاق المباراة: الاستحواذ والتسديدات والركنيات وغيرها.")
@@ -518,8 +826,12 @@ struct MatchDetailView: View {
                 }
             }
         }
-        .padding()
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+          }
+          .padding()
+          .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+          shotMap
+          standingsSection
+        }
     }
 
     // MARK: المواجهات

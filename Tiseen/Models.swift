@@ -333,6 +333,8 @@ struct PlayerLine: Identifiable, Hashable {
     let position: String
     let starter: Bool
     let formationPlace: Int
+    var photo: URL? = nil
+    var rating: String = 
 }
 
 struct TeamLineup: Identifiable, Hashable {
@@ -386,6 +388,10 @@ struct StandingRow: Identifiable, Hashable {
     let losses: String
     let goalDiff: String
     let points: String
+    var homeRecord: String = "—"
+    var awayRecord: String = "—"
+    var homePoints: Int = 0
+    var awayPoints: Int = 0
     var teamAr: String { TeamNames.arabic(teamName) }
 }
 

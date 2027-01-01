@@ -109,7 +109,9 @@ enum ESPNService {
                                       jersey: p.jersey?.value ?? p.athlete?.jersey?.value ?? "",
                                       position: p.position?.abbreviation ?? p.position?.name ?? "",
                                       starter: p.starter ?? false,
-                                      formationPlace: Int(p.formationPlace?.value ?? "") ?? (idx + 1))
+                                      formationPlace: Int(p.formationPlace?.value ?? "") ?? (idx + 1),
+                                      photo: p.athlete?.headshot?.href.flatMap(URL.init(string:)),
+                                      rating: p.stats?.first(where: { ($0.name ?? "").lowercased().contains("rating") })?.displayValue ?? "")
                        })
         }
         s.stats = buildStats(root.boxscore?.teams ?? [], match: match)
@@ -165,6 +167,10 @@ enum ESPNService {
         if t.contains("kickoff") || t.contains("kick-off") { return "انطلاق المباراة" }
         if t.contains("halftime") || t.contains("half") { return "نهاية الشوط" }
         if t.contains("full") || t.contains("end") { return "نهاية المباراة" }
+        if t.contains("corner") { return "ركنية" }
+        if t.contains("free kick") || t.contains("freekick") { return "ركلة حرة" }
+        if t.contains("offside") { return "تسلل" }
+        if t.contains("shot") { return "تسديدة" }
         if t.contains("var") { return "حكم الفيديو VAR" }
         return text
     }
@@ -191,7 +197,11 @@ enum ESPNService {
                 played: stat(["gamesPlayed"]), wins: stat(["wins"]),
                 draws: stat(["ties", "draws"]), losses: stat(["losses"]),
                 goalDiff: stat(["pointDifferential", "goalDifferential"]),
-                points: stat(["points"]))
+                points: stat(["points"]),
+                homeRecord: "\(stat(["homeWins"]))-\(stat(["homeTies", "homeDraws"]))-\(stat(["homeLosses"]))",
+                awayRecord: "\(stat(["awayWins"]))-\(stat(["awayTies", "awayDraws"]))-\(stat(["awayLosses"]))",
+                homePoints: (Int(stat(["homeWins"])) ?? 0) * 3 + (Int(stat(["homeTies", "homeDraws"])) ?? 0),
+                awayPoints: (Int(stat(["awayWins"])) ?? 0) * 3 + (Int(stat(["awayTies", "awayDraws"])) ?? 0))
         }
     }
 
@@ -233,7 +243,7 @@ enum ESPNService {
         let scoringPlay: Bool?; let clock: Clock?; let athletesInvolved: [AthleteRef]?
     }
     private struct Clock: Decodable { let displayValue: String? }
-    private struct AthleteRef: Decodable { let id: String?; let displayName: String?; let jersey: FlexibleString? }
+    private struct AthleteRef: Decodable { let id: String?; let displayName: String?; let jersey: FlexibleString?; let headshot: LogoRef? }
 
     private struct SummaryRoot: Decodable {
         let header: Header?; let gameInfo: GameInfo?; let keyEvents: [KeyEvent]?
@@ -253,7 +263,7 @@ enum ESPNService {
         let homeAway: String?; let formation: String?; let team: TeamRef?; let roster: [RosterPlayer]?
     }
     private struct RosterPlayer: Decodable {
-        let athlete: AthleteRef?; let position: PositionRef?; let starter: Bool?
+        let athlete: AthleteRef?; let position: PositionRef?; let starter: Bool?; let stats: [StatEntry]?
         let jersey: FlexibleString?; let formationPlace: FlexibleString?
     }
     private struct PositionRef: Decodable { let name: String?; let abbreviation: String? }
