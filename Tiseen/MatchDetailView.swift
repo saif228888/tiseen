@@ -84,7 +84,7 @@ struct MatchDetailView: View {
             HStack(alignment: .top) {
                 team(match.homeAr, match.homeLogo)
                 VStack(spacing: 6) {
-                    Text(match.state == "pre" && summary == nil ? "ضد" : "\(homeScore) - \(awayScore)")
+                    Text(match.state == "pre" && summary == nil ? "ضد" : (AppLanguage.current.isRTL ? "\(awayScore) - \(homeScore)" : "\(homeScore) - \(awayScore)"))
                         .font(.system(size: 44, weight: .heavy).monospacedDigit())
                     if isLive {
                         Text("🔴 مباشرة \(clock)").font(.subheadline.bold()).foregroundColor(.red)
@@ -290,7 +290,7 @@ struct MatchDetailView: View {
         if let lineups = summary?.lineups, lineups.count >= 2 {
             for lineup in lineups {
                 let isHome = lineup.homeAway == "home" || lineup.id == match.homeId
-                let starters = Array(lineup.starters.prefix(11))
+                let starters = Array(lineup.starters.sorted { $0.formationPlace < $1.formationPlace }.prefix(11))
                 for (idx, player) in starters.enumerated() {
                     let slot = formationSlot(index: idx, total: starters.count)
                     let y = isHome ? (0.96 - slot.y * 0.44) : (0.04 + slot.y * 0.44)
@@ -463,14 +463,22 @@ struct MatchDetailView: View {
             return CGPoint(x: x, y: y)
         }
 
-        /// اهتزاز خفيف للاعبين حتى يبدو الملعب حياً
+        /// حركة مستمرة واقعية: كل لاعب يجول حول مركزه بإيقاع مختلف،
+        /// والفريق كله ينزاح قليلاً باتجاه جهة الكرة
         private func sway(_ dot: PitchDot, at date: Date, _ w: CGFloat, _ h: CGFloat) -> CGPoint {
             guard isLive else { return scaled(dot.point, w, h) }
             let seed = Double(abs(dot.id.hashValue % 628)) / 100.0
             let t = date.timeIntervalSince(startDate)
             let base = scaled(dot.point, w, h)
-            return CGPoint(x: base.x + CGFloat(sin(t * 0.9 + seed)) * 3,
-                           y: base.y + CGFloat(cos(t * 0.7 + seed)) * 3)
+            let isGK = dot.point.y < 0.08 || dot.point.y > 0.92
+            let amp: CGFloat = isGK ? 5 : 13
+            let wanderX = CGFloat(sin(t * 0.55 + seed) + 0.6 * sin(t * 1.35 + seed * 2.1)) / 1.6 * amp
+            let wanderY = CGFloat(cos(t * 0.42 + seed * 1.7) + 0.6 * cos(t * 1.05 + seed)) / 1.6 * amp * 0.8
+            let ball = ballState(at: date).ball
+            let shiftX = (ball.x - 0.5) * w * 0.05
+            let shiftY = (ball.y - dot.point.y) * h * 0.045
+            return CGPoint(x: base.x + wanderX + shiftX,
+                           y: base.y + wanderY + shiftY)
         }
 
         private struct BallState {
@@ -491,7 +499,7 @@ struct MatchDetailView: View {
             let from = players[sequence[step]]
             let to = players[sequence[step + 1]]
             if phase < holdTime {   // عند الممرر، يتحرك قليلاً بالكرة
-                let dribble = CGFloat(sin(phase / holdTime * .pi)) * 0.012
+                let dribble = CGFloat(sin(phase / holdTime * .pi)) * 0.03
                 return BallState(ball: CGPoint(x: from.point.x + dribble, y: from.point.y - 0.018),
                                  from: from, to: to, passing: false)
             }
@@ -521,14 +529,25 @@ struct MatchDetailView: View {
                     $0 != current && (steal ? players[$0].isHome != holder.isHome
                                             : players[$0].isHome == holder.isHome)
                 }
-                // ترجيح: الأقرب + المتقدم نحو مرمى الخصم
-                let scored = pool.map { i -> (Int, Double) in
+                // تمريرات منطقية: لزملاء قريبين، لا للحارس، ولا تمريرات طويلة عبثية
+                let candidates = pool.filter { i in
+                    let p = players[i]
+                    let isGK = p.point.y < 0.08 || p.point.y > 0.92
+                    if isGK && !steal { return false }
+                    let d = hypot(Double(p.point.x - holder.point.x),
+                                  Double(p.point.y - holder.point.y))
+                    return d <= (steal ? 0.24 : 0.40)
+                }
+                let scored = (candidates.isEmpty ? pool : candidates).map { i -> (Int, Double) in
                     let d = hypot(Double(players[i].point.x - holder.point.x),
                                   Double(players[i].point.y - holder.point.y))
                     let forward = holder.isHome ? Double(holder.point.y - players[i].point.y)
                                                 : Double(players[i].point.y - holder.point.y)
-                    let score = 1.0 / (0.08 + d) + max(forward, 0) * 2.2
-                                + Double.random(in: 0...1.6, using: &rng)
+                    var score = 2.2 / (0.10 + d) + forward * 3.0
+                    if forward < -0.12 { score -= 2.5 }          // الرجوع للخلف آخر خيار
+                    if d > 0.32 { score -= 1.5 }                  // لا كرات طويلة عشوائية
+                    if seq.count >= 2 && seq[seq.count - 2] == i { score -= 1.2 }  // لا رد فوري متكرر
+                    score += Double.random(in: 0...0.7, using: &rng)
                     return (i, score)
                 }
                 let next = scored.max(by: { $0.1 < $1.1 })?.0 ?? current
@@ -646,7 +665,7 @@ struct MatchDetailView: View {
 
     /// تشكيلة على ملعب بصور اللاعبين (وتقييمهم إن توفر من المصدر)
     private func lineupPitch(_ lineup: TeamLineup) -> some View {
-        let starters = Array(lineup.starters.prefix(11))
+        let starters = Array(lineup.starters.sorted { $0.formationPlace < $1.formationPlace }.prefix(11))
         return GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             ZStack {

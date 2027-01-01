@@ -292,6 +292,10 @@ struct MatchItem: Identifiable, Hashable {
     let clock: String
     let venue: String
     let scorers: [String]
+    /// ترتيب النتيجة بصرياً: بالعربي المضيف يميناً فيجب أن يكون رقمه يميناً
+    var scoreText: String {
+        AppLanguage.current.isRTL ? "\(awayScore) - \(homeScore)" : "\(homeScore) - \(awayScore)"
+    }
     var isLive: Bool { state == "in" }
     var isFinished: Bool { state == "post" }
     var homeAr: String { TeamNames.arabic(homeName) }

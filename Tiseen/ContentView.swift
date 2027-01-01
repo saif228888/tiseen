@@ -363,7 +363,7 @@ struct MatchCard: View {
                 HStack {
                     teamView(name: match.homeAr, logo: match.homeLogo)
                     Spacer()
-                    Text(match.state == "pre" ? "ضد" : "\(match.homeScore) - \(match.awayScore)")
+                    Text(match.state == "pre" ? "ضد" : match.scoreText)
                         .font(.title2.bold().monospacedDigit())
                     Spacer()
                     teamView(name: match.awayAr, logo: match.awayLogo)
