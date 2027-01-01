@@ -345,11 +345,11 @@ struct MatchDetailView: View {
                 ForEach(stats) { stat in
                     VStack(spacing: 4) {
                         HStack {
-                            Text(stat.homeValue).bold().monospacedDigit()
+                            Text(stat.homeValue).font(.body.bold().monospacedDigit())
                             Spacer()
                             Text(stat.labelAr).font(.subheadline).foregroundColor(.secondary)
                             Spacer()
-                            Text(stat.awayValue).bold().monospacedDigit()
+                            Text(stat.awayValue).font(.body.bold().monospacedDigit())
                         }
                         GeometryReader { geo in
                             let total = max(stat.homeNumber + stat.awayNumber, 0.001)
