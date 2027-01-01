@@ -20,10 +20,13 @@ enum DataService {
         async let a10 = ExtraSources.fbref(dayOffset)
         async let a11 = ExtraSources.skySports(dayOffset)
         async let a12 = ExtraSources.liveScoreFootball(dayOffset)
-        let all = await [("ESPN", a1), ("365Scores", a2), ("FIFA", a3), ("UEFA", a4),
-                         ("TheSportsDB", a5), ("OpenLigaDB", a6), ("Fantasy Premier League", a7),
-                         ("OpenFootball", a8), ("Football-Data.co.uk", a9), ("FBref", a10),
-                         ("Sky Sports", a11), ("LiveScoreFootball", a12)]
+        let r1 = await a1; let r2 = await a2; let r3 = await a3; let r4 = await a4
+        let r5 = await a5; let r6 = await a6; let r7 = await a7; let r8 = await a8
+        let r9 = await a9; let r10 = await a10; let r11 = await a11; let r12 = await a12
+        let all: [(String, [MatchItem])] = [("ESPN", r1), ("365Scores", r2), ("FIFA", r3), ("UEFA", r4),
+                         ("TheSportsDB", r5), ("OpenLigaDB", r6), ("Fantasy Premier League", r7),
+                         ("OpenFootball", r8), ("Football-Data.co.uk", r9), ("FBref", r10),
+                         ("Sky Sports", r11), ("LiveScoreFootball", r12)]
         sourceStatus = Dictionary(uniqueKeysWithValues: all.map { ($0.0, $0.1.count) })
         lastSource = all.first(where: { !$0.1.isEmpty })?.0 ?? "—"
         var seen = Set<String>(); var merged: [MatchItem] = []
