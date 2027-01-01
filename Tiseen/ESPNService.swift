@@ -101,7 +101,7 @@ enum ESPNService {
             let leagues = [match.league] + League.all.filter { $0.id != match.league.id }
             for chunkStart in stride(from: 0, to: leagues.count, by: 8) {
                 let chunk = Array(leagues[chunkStart..<min(chunkStart + 8, leagues.count)])
-                let found = await withTaskGroup(of: (String, String)?.self) { group in
+                let found: (String, String)? = await withTaskGroup(of: (String, String)?.self) { group in
                     for league in chunk {
                         group.addTask {
                             let items = await fetchScoreboard(league: league, dateParam: param)
@@ -173,8 +173,8 @@ enum ESPNService {
                 let home = g.competitors?.first(where: { $0.homeAway == "home" })
                 let away = g.competitors?.first(where: { $0.homeAway == "away" })
                 return H2HGame(id: g.id ?? "ss\(idx)", dateText: shortDate(g.date ?? ""),
-                        homeName: TeamNames.arabic(home?.team?.displayName ?? ""),
-                        awayName: TeamNames.arabic(away?.team?.displayName ?? ""),
+                        homeName: TeamNames.arabic(home?.team.displayName ?? ""),
+                        awayName: TeamNames.arabic(away?.team.displayName ?? ""),
                         scoreText: "\(home?.score ?? "-") - \(away?.score ?? "-")")
             }
         }
