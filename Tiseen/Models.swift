@@ -76,7 +76,8 @@ struct League: Identifiable, Hashable {
 }
 
 enum TeamNames {
-    private static let map: [String: String] = [
+    private static let map: [String: String] = [mapA, mapB, mapC, mapD, mapE, mapF].reduce(into: [:]) { $0.merge($1) { _, new in new } }
+private static let mapA: [String: String] = [
         "Barcelona": "برشلونة", "Real Madrid": "ريال مدريد", "Atlético Madrid": "أتلتيكو مدريد",
         "Atletico Madrid": "أتلتيكو مدريد", "Sevilla": "إشبيلية", "Real Sociedad": "ريال سوسيداد",
         "Villarreal": "فياريال", "Real Betis": "ريال بيتيس", "Athletic Club": "أتلتيك بلباو",
@@ -147,6 +148,8 @@ enum TeamNames {
         "Al Hilal": "الهلال",
         "Al Ittihad": "الاتحاد",
         "Alanyaspor": "ألانيا سبور",
+]
+private static let mapB: [String: String] = [
         "Alverca": "ألفيركا",
         "Amed SFK": "آمد",
         "Arouca": "أروكا",
@@ -217,6 +220,8 @@ enum TeamNames {
         "PEC Zwolle": "بي إي سي زفوله",
         "Panama": "بنما",
         "Paraguay": "باراغواي",
+]
+private static let mapC: [String: String] = [
         "Racing Santander": "راسينغ سانتاندير",
         "Rio Ave": "ريو آفي",
         "SC Cambuur": "كامبور",
@@ -257,7 +262,10 @@ enum TeamNames {
         "England": "إنجلترا", "Portugal": "البرتغال", "Italy": "إيطاليا", "Netherlands": "هولندا",
         "Belgium": "بلجيكا", "Croatia": "كرواتيا", "Uruguay": "أوروغواي", "Colombia": "كولومبيا"
     ]
-    static func arabic(_ english: String) -> String {
+private static let mapD: [String: String] = [:]
+private static let mapE: [String: String] = [:]
+private static let mapF: [String: String] = [:]
+static func arabic(_ english: String) -> String {
         if let v = map[english] { return v }
         var t = english
         for p in ["FC ", "CF ", "SC ", "AC ", "AS ", "CD ", "RC ", "UD ", "SD "] where t.hasPrefix(p) { t = String(t.dropFirst(p.count)) }
