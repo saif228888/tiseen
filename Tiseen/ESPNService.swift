@@ -7,12 +7,19 @@ enum ESPNService {
     static func fetchMatches(dayOffset: Int) async -> [MatchItem] {
         let dateParam = baghdadDateParam(offset: dayOffset)
         var all: [MatchItem] = []
-        await withTaskGroup(of: [MatchItem].self) { group in
-            for league in League.all {
-                group.addTask { await fetchScoreboard(league: league, dateParam: dateParam) }
+        // دفعات صغيرة: جلب 67 دورياً دفعة واحدة يثقل الإقلاع وقد يقتل التطبيق
+        for chunkStart in stride(from: 0, to: League.all.count, by: 8) {
+            let chunk = Array(League.all[chunkStart..<min(chunkStart + 8, League.all.count)])
+            await withTaskGroup(of: [MatchItem].self) { group in
+                for league in chunk {
+                    group.addTask { await fetchScoreboard(league: league, dateParam: dateParam) }
+                }
+                for await items in group { all.append(contentsOf: items) }
             }
-            for await items in group { all.append(contentsOf: items) }
         }
+        // إزالة أي تكرار بالمعرّف حتى لا تتكرر البطاقات
+        var seen = Set<String>()
+        all = all.filter { seen.insert($0.id).inserted }
         return all.sorted { a, b in
             if a.isLive != b.isLive { return a.isLive }
             if Favorites.isFavorite(a) != Favorites.isFavorite(b) { return Favorites.isFavorite(a) }
