@@ -78,7 +78,8 @@ struct SettingsTab: View {
                 }
                 Section(L.k("sources")) {
                     ForEach(Array(ExtraSources.names.enumerated()), id: \.offset) { idx, name in
-                        Label("\(idx + 1). \(name) — \(DataService.sourceStatus[name].map { $0 > 0 ? "يعمل (\($0) مباراة)" : "لا مباريات اليوم" } ?? "لم يُفحص بعد")", systemImage: (DataService.sourceStatus[name] ?? 0) > 0 ? "checkmark.circle.fill" : "circle")
+                        let count = DataService.sourceStatus[name] ?? -1
+                        Label("\(idx + 1). \(name) — \(count > 0 ? "يعمل" : (count == 0 ? "لا مباريات اليوم" : "لم يُفحص بعد"))", systemImage: count > 0 ? "checkmark.circle.fill" : "circle")
                     }
                     Text("إذا تعطل مصدر ينتقل التطبيق تلقائياً للتالي. آخر مصدر مستخدم: \(sourceName)")
                         .font(.caption).foregroundColor(.secondary)
