@@ -825,7 +825,6 @@ struct MatchDetailView: View {
                     }
                 }
             }
-        }
           }
           .padding()
           .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))

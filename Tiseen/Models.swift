@@ -334,7 +334,7 @@ struct PlayerLine: Identifiable, Hashable {
     let starter: Bool
     let formationPlace: Int
     var photo: URL? = nil
-    var rating: String = 
+    var rating: String = ""
 }
 
 struct TeamLineup: Identifiable, Hashable {
