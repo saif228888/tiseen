@@ -117,7 +117,7 @@ struct MatchesTab: View {
                 }
             }
             .navigationTitle("تسعين ⚽")
-            .searchable(text: $search, prompt: L.t("search"))
+            .searchable(text: $search, prompt: L.k("search"))
             .toolbar {
                 Button { Task { await reload() } } label: { Image(systemName: "arrow.clockwise") }
             }
@@ -201,7 +201,7 @@ struct StandingsTab: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(League.all) { item in
-                                Button(item.nameAr) { league = item }
+                                Button { league = item } label: { Text(item.nameAr) }
                                     .font(.subheadline.bold())
                                     .padding(.horizontal, 14).padding(.vertical, 8)
                                     .background(league == item ? Color.green : Color.white.opacity(0.08),
