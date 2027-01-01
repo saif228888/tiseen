@@ -77,9 +77,9 @@ struct SettingsTab: View {
                     Toggle(L.k("darkMode"), isOn: $darkMode)
                 }
                 Section(L.k("sources")) {
-                    Label("ESPN — المصدر الأساسي", systemImage: "1.circle.fill")
-                    Label("TheSportsDB — احتياطي أول", systemImage: "2.circle.fill")
-                    Label("OpenLigaDB — احتياطي ثانٍ", systemImage: "3.circle.fill")
+                    ForEach(Array(ExtraSources.names.enumerated()), id: \.offset) { idx, name in
+                        Label("\(idx + 1). \(name)", systemImage: idx == 0 ? "star.circle.fill" : "arrow.triangle.2.circlepath.circle")
+                    }
                     Text("إذا تعطل مصدر ينتقل التطبيق تلقائياً للتالي. آخر مصدر مستخدم: \(sourceName)")
                         .font(.caption).foregroundColor(.secondary)
                 }

@@ -1,16 +1,34 @@
 import Foundation
 
-/// ثلاث مصادر بيانات مع انتقال تلقائي: ESPN ثم TheSportsDB ثم OpenLigaDB.
+/// 12 مصدر بيانات مع انتقال تلقائي عند تعطل أي مصدر.
 enum DataService {
     private(set) static var lastSource = "ESPN"
 
     static func fetchMatches(dayOffset: Int) async -> [MatchItem] {
         let espn = await ESPNService.fetchMatches(dayOffset: dayOffset)
         if !espn.isEmpty { lastSource = "ESPN"; return espn }
+        let s365 = await ExtraSources.scores365(dayOffset)
+        if !s365.isEmpty { lastSource = "365Scores"; return s365 }
+        let fifa = await ExtraSources.fifa(dayOffset)
+        if !fifa.isEmpty { lastSource = "FIFA"; return fifa }
+        let uefa = await ExtraSources.uefa(dayOffset)
+        if !uefa.isEmpty { lastSource = "UEFA"; return uefa }
         let sportsDB = await SportsDBService.fetchMatches(dayOffset: dayOffset)
         if !sportsDB.isEmpty { lastSource = "TheSportsDB"; return sportsDB }
         let openLiga = await OpenLigaService.fetchMatches(dayOffset: dayOffset)
         if !openLiga.isEmpty { lastSource = "OpenLigaDB"; return openLiga }
+        let fpl = await ExtraSources.fpl(dayOffset)
+        if !fpl.isEmpty { lastSource = "Fantasy Premier League"; return fpl }
+        let of = await ExtraSources.openFootball(dayOffset)
+        if !of.isEmpty { lastSource = "OpenFootball"; return of }
+        let fduk = await ExtraSources.footballDataUK(dayOffset)
+        if !fduk.isEmpty { lastSource = "Football-Data.co.uk"; return fduk }
+        let fbref = await ExtraSources.fbref(dayOffset)
+        if !fbref.isEmpty { lastSource = "FBref"; return fbref }
+        let sky = await ExtraSources.skySports(dayOffset)
+        if !sky.isEmpty { lastSource = "Sky Sports"; return sky }
+        let lsf = await ExtraSources.liveScoreFootball(dayOffset)
+        if !lsf.isEmpty { lastSource = "LiveScoreFootball"; return lsf }
         return []
     }
 
@@ -168,4 +186,267 @@ enum OpenLigaService {
     }
     private struct Team: Decodable { let teamName: String?; let teamIconUrl: String? }
     private struct Result: Decodable { let pointsTeam1: Int?; let pointsTeam2: Int? }
+}
+
+// MARK: - مصادر إضافية (المجموع 12 مصدراً عاملاً مع انتقال تلقائي)
+enum ExtraSources {
+    static let names = ["ESPN", "365Scores", "FIFA", "UEFA", "TheSportsDB", "OpenLigaDB",
+                        "Fantasy Premier League", "OpenFootball", "Football-Data.co.uk",
+                        "FBref", "Sky Sports", "LiveScoreFootball"]
+
+    static func league(_ id: String) -> League {
+        League.all.first(where: { $0.id == id }) ?? League.all[0]
+    }
+    static func leagueForName(_ name: String) -> League {
+        let n = name.lowercased()
+        if n.contains("premier league") || n.contains("الإنجليزي") { return league("eng.1") }
+        if n.contains("la liga") || n.contains("laliga") || n.contains("الإسباني") { return league("esp.1") }
+        if n.contains("serie a") || n.contains("الإيطالي") { return league("ita.1") }
+        if n.contains("bundesliga") || n.contains("الألماني") { return league("ger.1") }
+        if n.contains("ligue 1") || n.contains("الفرنسي") { return league("fra.1") }
+        if n.contains("champions") || n.contains("أبطال أوروبا") { return league("uefa.champions") }
+        if n.contains("saudi") || n.contains("روشن") || n.contains("السعودي") { return league("ksa.1") }
+        if n.contains("a-league") { return league("aus.1") }
+        if n.contains("championship") || n.contains("تشامبيونشيب") { return league("eng.2") }
+        return league("eng.1")
+    }
+    static func json(_ urlString: String) async -> Any? {
+        guard let url = URL(string: urlString),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return try? JSONSerialization.jsonObject(with: data)
+    }
+    static func text(_ urlString: String) async -> String? {
+        guard let url = URL(string: urlString),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200
+        else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    static func d(_ v: Any?) -> [String: Any] { v as? [String: Any] ?? [:] }
+    static func a(_ v: Any?) -> [Any] { v as? [Any] ?? [] }
+    static func s(_ v: Any?) -> String {
+        if let x = v as? String { return x }
+        if let x = v as? NSNumber { return x.stringValue }
+        return ""
+    }
+    static func make(id: String, league: League, kickoff: Date?, home: String, away: String,
+                     hs: String, aws: String, state: String, venue: String = "") -> MatchItem {
+        MatchItem(id: id, eventId: id, league: league, kickoff: kickoff, homeId: "", awayId: "",
+                  homeName: home, awayName: away, homeScore: hs, awayScore: aws,
+                  homeLogo: nil, awayLogo: nil, state: state, statusDetail: "",
+                  clock: "", venue: venue, scorers: [])
+    }
+    static func day(_ offset: Int) -> String { DataService.baghdadDate(offset: offset, format: "yyyy-MM-dd") }
+    static func seasonStartYear() -> Int {
+        let y = Int(DataService.baghdadDate(offset: 0, format: "yyyy")) ?? 2027
+        let m = Int(DataService.baghdadDate(offset: 0, format: "MM")) ?? 1
+        return m >= 7 ? y : y - 1
+    }
+
+    // 365Scores
+    static func scores365(_ offset: Int) async -> [MatchItem] {
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Baghdad"); f.dateFormat = "dd/MM/yyyy"
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = f.timeZone
+        let date = cal.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+        let ds = f.string(from: date).replacingOccurrences(of: "/", with: "%2F")
+        let root = d(await json("https://webws.365scores.com/web/games/allscores/?appTypeId=5&langId=27&timezoneName=Asia%2FBaghdad&startDate=\(ds)&endDate=\(ds)"))
+        guard !root.isEmpty else { return [] }
+        var compName: [Int: String] = [:]; var compSport: [Int: Int] = [:]
+        for c in a(root["competitions"]) {
+            let cd = d(c); let cid = (cd["id"] as? NSNumber)?.intValue ?? -1
+            compName[cid] = s(cd["name"]); compSport[cid] = (cd["sportId"] as? NSNumber)?.intValue ?? 0
+        }
+        return a(root["games"]).compactMap { g in
+            let gd = d(g); let cid = (gd["competitionId"] as? NSNumber)?.intValue ?? -1
+            guard compSport[cid] == 1 else { return nil }
+            let home = d(gd["homeCompetitor"]); let away = d(gd["awayCompetitor"])
+            let hs = (home["score"] as? NSNumber)?.intValue ?? -1
+            let aws = (away["score"] as? NSNumber)?.intValue ?? -1
+            let status = s(gd["statusText"])
+            let state = hs < 0 ? "pre" : (status.contains("انتهت") || status.lowercased().contains("ended") ? "post" : "in")
+            return make(id: "365-\(s(gd["id"]))", league: leagueForName(compName[cid] ?? ""),
+                        kickoff: ESPNService.parseDate(s(gd["startTime"])),
+                        home: s(home["name"]), away: s(away["name"]),
+                        hs: "\(max(hs, 0))", aws: "\(max(aws, 0))", state: state)
+        }.filter { !$0.homeName.isEmpty }
+    }
+
+    // FIFA
+    static func fifa(_ offset: Int) async -> [MatchItem] {
+        let from = day(offset) + "T00:00:00Z"; let to = day(offset + 1) + "T00:00:00Z"
+        guard let root = await json("https://api.fifa.com/api/v3/calendar/matches?language=en&count=100&from=\(from)&to=\(to)") else { return [] }
+        return a(d(root)["Results"]).compactMap { r in
+            let rd = d(r); let home = d(rd["Home"]); let away = d(rd["Away"])
+            func name(_ t: [String: Any]) -> String { s(d(a(t["TeamName"]).first)["Description"]) }
+            let hs = rd["HomeTeamScore"] as? NSNumber; let aws = rd["AwayTeamScore"] as? NSNumber
+            let state = hs == nil ? "pre" : (rd["Winner"] is String ? "post" : "in")
+            return make(id: "fifa-\(s(rd["IdMatch"]))",
+                        league: leagueForName(s(d(a(rd["CompetitionName"]).first)["Description"])),
+                        kickoff: ESPNService.parseDate(s(rd["Date"])),
+                        home: name(home), away: name(away),
+                        hs: hs?.stringValue ?? "0", aws: aws?.stringValue ?? "0", state: state,
+                        venue: s(d(a(d(rd["Stadium"])["Name"]).first)["Description"]))
+        }.filter { !$0.homeName.isEmpty }
+    }
+
+    // UEFA
+    static func uefa(_ offset: Int) async -> [MatchItem] {
+        let target = day(offset); let year = seasonStartYear() + 1
+        var out: [MatchItem] = []
+        for (cid, lid) in [(1, "uefa.champions"), (2, "uefa.europa"), (3, "uefa.europa.conf")] {
+            guard let root = await json("https://match.uefa.com/v5/matches?competitionId=\(cid)&seasonYear=\(year)&offset=0&limit=200&order=DESC") else { continue }
+            for m in a(root) {
+                let md = d(m); let kick = s(d(md["kickOffTime"])["dateTime"])
+                guard kick.hasPrefix(target) else { continue }
+                let score = d(d(md["score"])["regular"])
+                let hs = score["home"] as? NSNumber; let aws = score["away"] as? NSNumber
+                out.append(make(id: "uefa-\(s(md["id"]))", league: league(lid),
+                                kickoff: ESPNService.parseDate(kick),
+                                home: s(d(md["homeTeam"])["internationalName"]),
+                                away: s(d(md["awayTeam"])["internationalName"]),
+                                hs: hs?.stringValue ?? "0", aws: aws?.stringValue ?? "0",
+                                state: hs == nil ? "pre" : "post"))
+            }
+        }
+        return out.filter { !$0.homeName.isEmpty }
+    }
+
+    // Fantasy Premier League
+    static func fpl(_ offset: Int) async -> [MatchItem] {
+        guard let boot = await json("https://fantasy.premierleague.com/api/bootstrap-static/"),
+              let fixtures = await json("https://fantasy.premierleague.com/api/fixtures/") else { return [] }
+        var teams: [Int: String] = [:]
+        for t in a(d(boot)["teams"]) { let td = d(t); teams[(td["id"] as? NSNumber)?.intValue ?? -1] = s(td["name"]) }
+        let target = day(offset)
+        return a(fixtures).compactMap { fx in
+            let fd = d(fx); let kick = s(fd["kickoff_time"])
+            guard kick.hasPrefix(target) || baghdadDay(kick) == target else { return nil }
+            let finished = fd["finished"] as? Bool ?? false
+            let started = fd["started"] as? Bool ?? false
+            return make(id: "fpl-\(s(fd["id"]))", league: league("eng.1"),
+                        kickoff: ESPNService.parseDate(kick),
+                        home: teams[(fd["team_h"] as? NSNumber)?.intValue ?? -1] ?? "",
+                        away: teams[(fd["team_a"] as? NSNumber)?.intValue ?? -1] ?? "",
+                        hs: s(fd["team_h_score"]).isEmpty ? "0" : s(fd["team_h_score"]),
+                        aws: s(fd["team_a_score"]).isEmpty ? "0" : s(fd["team_a_score"]),
+                        state: finished ? "post" : (started ? "in" : "pre"))
+        }.filter { !$0.homeName.isEmpty }
+    }
+    static func baghdadDay(_ iso: String) -> String {
+        guard let dt = ESPNService.parseDate(iso) else { return "" }
+        let f = DateFormatter(); f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Baghdad"); f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: dt)
+    }
+
+    // OpenFootball
+    static func openFootball(_ offset: Int) async -> [MatchItem] {
+        let y = seasonStartYear(); let folder = "\(y)-\(String(format: "%02d", (y + 1) % 100))"
+        let target = day(offset); var out: [MatchItem] = []
+        for (file, lid) in [("en.1", "eng.1"), ("es.1", "esp.1"), ("it.1", "ita.1"), ("de.1", "ger.1"), ("fr.1", "fra.1")] {
+            guard let root = await json("https://raw.githubusercontent.com/openfootball/football.json/master/\(folder)/\(file).json") else { continue }
+            for m in a(d(root)["matches"]) {
+                let md = d(m); guard s(md["date"]) == target else { continue }
+                var hs = "0", aws = "0", state = "pre"
+                let ft = a(d(md["score"])["ft"])
+                if ft.count == 2 {
+                    hs = s(ft[0]); aws = s(ft[1]); state = "post"
+                }
+                out.append(make(id: "of-\(file)-\(s(md["team1"]))-\(s(md["team2"]))", league: league(lid),
+                                kickoff: ESPNService.parseDate("\(target)T\(s(md["time"]).isEmpty ? "12:00" : s(md["time"])):00Z"),
+                                home: s(md["team1"]), away: s(md["team2"]), hs: hs, aws: aws, state: state))
+            }
+        }
+        return out
+    }
+
+    // Football-Data.co.uk (CSV)
+    static func footballDataUK(_ offset: Int) async -> [MatchItem] {
+        let y = seasonStartYear()
+        let code = "\(String(format: "%02d", y % 100))\(String(format: "%02d", (y + 1) % 100))"
+        let parts = day(offset).split(separator: "-")
+        guard parts.count == 3 else { return [] }
+        let target = "\(parts[2])/\(parts[1])/\(parts[0])"
+        var out: [MatchItem] = []
+        for (file, lid) in [("E0", "eng.1"), ("SP1", "esp.1"), ("I1", "ita.1"), ("D1", "ger.1"), ("F1", "fra.1")] {
+            guard let csv = await text("https://www.football-data.co.uk/mmz4281/\(code)/\(file).csv") else { continue }
+            for line in csv.split(separator: "\n") {
+                let c = line.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                guard c.count > 6, c[1] == target else { continue }
+                out.append(make(id: "fduk-\(file)-\(c[3])-\(c[4])", league: league(lid), kickoff: nil,
+                                home: c[3], away: c[4], hs: c[5], aws: c[6], state: "post"))
+            }
+        }
+        return out
+    }
+
+    // FBref (HTML جدول المباريات)
+    static func fbref(_ offset: Int) async -> [MatchItem] {
+        guard let html = await text("https://fbref.com/en/comps/9/schedule/Premier-League-Scores-and-Fixtures") else { return [] }
+        let target = day(offset)
+        let pattern = "data-stat=\"date\"[^>]*><a[^>]*>\(target)</a>.*?data-stat=\"home_team\"[^>]*><a[^>]*>([^<]+)</a>.*?data-stat=\"score\"[^>]*>(?:<a[^>]*>)?([^<]*)</a>.*?data-stat=\"away_team\"[^>]*><a[^>]*>([^<]+)</a>"
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else { return [] }
+        let ns = html as NSString
+        return re.matches(in: html, range: NSRange(location: 0, length: ns.length)).map { m in
+            let score = ns.substring(with: m.range(at: 2)).replacingOccurrences(of: "–", with: "-")
+            let bits = score.split(separator: "-").map(String.init)
+            return make(id: "fbref-\(ns.substring(with: m.range(at: 1)))-\(ns.substring(with: m.range(at: 3)))",
+                        league: league("eng.1"), kickoff: nil,
+                        home: ns.substring(with: m.range(at: 1)), away: ns.substring(with: m.range(at: 3)),
+                        hs: bits.first ?? "0", aws: bits.count > 1 ? bits[1] : "0",
+                        state: bits.count == 2 ? "post" : "pre")
+        }
+    }
+
+    // Sky Sports (HTML النتائج والمواعيد)
+    static func skySports(_ offset: Int) async -> [MatchItem] {
+        guard let html = await text("https://www.skysports.com/football-scores-fixtures/\(day(offset))") else { return [] }
+        var out: [MatchItem] = []
+        let patterns = [">([^<>]{2,40}) vs ([^<>]{2,40}) Kick-off", ">([^<>]{2,40}), (\\d+)\\. ([^<>]{2,40}), (\\d+)\\."]
+        for (idx, pattern) in patterns.enumerated() {
+            guard let re = try? NSRegularExpression(pattern: pattern) else { continue }
+            let ns = html as NSString
+            for m in re.matches(in: html, range: NSRange(location: 0, length: ns.length)) {
+                if idx == 0 {
+                    out.append(make(id: "sky-\(ns.substring(with: m.range(at: 1)))-\(ns.substring(with: m.range(at: 2)))",
+                                    league: league("eng.1"), kickoff: nil,
+                                    home: ns.substring(with: m.range(at: 1)), away: ns.substring(with: m.range(at: 2)),
+                                    hs: "0", aws: "0", state: "pre"))
+                } else {
+                    out.append(make(id: "sky-\(ns.substring(with: m.range(at: 1)))-\(ns.substring(with: m.range(at: 3)))",
+                                    league: league("eng.1"), kickoff: nil,
+                                    home: ns.substring(with: m.range(at: 1)), away: ns.substring(with: m.range(at: 3)),
+                                    hs: ns.substring(with: m.range(at: 2)), aws: ns.substring(with: m.range(at: 4)),
+                                    state: "post"))
+                }
+            }
+        }
+        return out
+    }
+
+    // LiveScoreFootball (worldcup26.ir)
+    static func liveScoreFootball(_ offset: Int) async -> [MatchItem] {
+        let ds = day(offset).replacingOccurrences(of: "-", with: "")
+        var out: [MatchItem] = []
+        for lid in ["esp.1", "eng.1", "ita.1", "ger.1", "fra.1"] {
+            guard let root = await json("https://worldcup26.ir/get/soccer/\(lid)/scoreboard?dates=\(ds)") else { continue }
+            for e in a(d(root)["events"]) {
+                let ed = d(e)
+                let competitors = a(d(a(ed["competitions"]).first)["competitors"])
+                guard competitors.count >= 2 else { continue }
+                let home = d(competitors[0]); let away = d(competitors[1])
+                let state = s(d(d(ed["status"])["type"])["state"])
+                out.append(make(id: "lsf-\(s(ed["id"]))", league: league(lid),
+                                kickoff: ESPNService.parseDate(s(ed["date"])),
+                                home: s(d(home["team"])["displayName"]), away: s(d(away["team"])["displayName"]),
+                                hs: s(home["score"]).isEmpty ? "0" : s(home["score"]),
+                                aws: s(away["score"]).isEmpty ? "0" : s(away["score"]),
+                                state: state.isEmpty ? "pre" : state))
+            }
+        }
+        return out.filter { !$0.homeName.isEmpty }
+    }
 }
