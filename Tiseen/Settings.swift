@@ -63,7 +63,7 @@ struct SettingsTab: View {
                             if on { GoalNotifier.requestPermission() }
                         }
                     Text("تنبيه عند هدف لفرقك المفضلة وبرشلونة وريال مدريد والعراق أثناء فتح التطبيق وتحديثه.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 Section("فريقي") {
                     Picker(L.t("favoriteTeam"), selection: $favoriteTeam) {
@@ -81,10 +81,10 @@ struct SettingsTab: View {
                     Label("TheSportsDB — احتياطي أول", systemImage: "2.circle.fill")
                     Label("OpenLigaDB — احتياطي ثانٍ", systemImage: "3.circle.fill")
                     Text("إذا تعطل مصدر ينتقل التطبيق تلقائياً للتالي. آخر مصدر مستخدم: \(sourceName)")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                 }
                 Section {
-                    Text("تسعين — مباريات بتوقيت بغداد").font(.caption).foregroundStyle(.secondary)
+                    Text("تسعين — مباريات بتوقيت بغداد").font(.caption).foregroundColor(.secondary)
                 }
             }
             .navigationTitle(L.t("settings") + " ⚙️")

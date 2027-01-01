@@ -149,12 +149,12 @@ struct MatchesTab: View {
             Text(title).font(.subheadline.bold())
                 .padding(.horizontal, 14).padding(.vertical, 8)
                 .background(selected ? Color.green : Color.white.opacity(0.08), in: Capsule())
-                .foregroundStyle(selected ? .black : .white)
+                .foregroundColor(selected ? .black : .white)
         }
     }
 
     private func sectionTitle(_ t: String) -> some View {
-        Text(t).font(.headline).foregroundStyle(.green)
+        Text(t).font(.headline).foregroundColor(.green)
     }
 }
 
@@ -206,7 +206,7 @@ struct StandingsTab: View {
                                     .padding(.horizontal, 14).padding(.vertical, 8)
                                     .background(league == item ? Color.green : Color.white.opacity(0.08),
                                                 in: Capsule())
-                                    .foregroundStyle(league == item ? .black : .white)
+                                    .foregroundColor(league == item ? .black : .white)
                             }
                         }
                         .padding(.horizontal)
@@ -254,16 +254,16 @@ struct StandingsTab: View {
             Text("±").frame(width: 36)
             Text("نقاط").frame(width: 42)
         }
-        .font(.caption.bold()).foregroundStyle(.secondary)
+        .font(.caption.bold()).foregroundColor(.secondary)
         .padding(.vertical, 8)
     }
 
     private func standingRow(_ row: StandingRow) -> some View {
         HStack(spacing: 4) {
             Text("\(row.rank)").frame(width: 26)
-                .foregroundStyle(row.rank <= 4 ? .green : .primary).bold()
+                .foregroundColor(row.rank <= 4 ? .green : .primary).bold()
             AsyncImage(url: row.logo) { $0.resizable().scaledToFit() } placeholder: {
-                Image(systemName: "shield.fill").foregroundStyle(.green)
+                Image(systemName: "shield.fill").foregroundColor(.green)
             }
             .frame(width: 24, height: 24)
             Text(row.teamAr).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
@@ -272,7 +272,7 @@ struct StandingsTab: View {
             Text(row.draws).frame(width: 26)
             Text(row.losses).frame(width: 26)
             Text(row.goalDiff).frame(width: 36)
-            Text(row.points).frame(width: 42).bold().foregroundStyle(.green)
+            Text(row.points).frame(width: 42).bold().foregroundColor(.green)
         }
         .font(.subheadline.monospacedDigit())
         .padding(.vertical, 7)
@@ -306,26 +306,26 @@ struct FavoritesTab: View {
                                 desc: "اضغط النجمة على أي مباراة لإضافة فريقك")
                                 .padding(.top, 40)
                         } else {
-                            Text(L.t("yourTeams")).font(.headline).foregroundStyle(.green)
+                            Text(L.t("yourTeams")).font(.headline).foregroundColor(.green)
                             ForEach(teams, id: \.self) { team in
                                 HStack {
-                                    Image(systemName: "star.fill").foregroundStyle(.yellow)
+                                    Image(systemName: "star.fill").foregroundColor(.yellow)
                                     Text(TeamNames.arabic(team)).bold()
                                     Spacer()
                                     Button(L.t("remove")) {
                                         Favorites.toggle(team: team)
                                         favoriteVersion += 1
                                     }
-                                    .font(.caption).foregroundStyle(.red)
+                                    .font(.caption).foregroundColor(.red)
                                 }
                                 .padding()
                                 .background(Color.white.opacity(0.06),
                                             in: RoundedRectangle(cornerRadius: 14))
                             }
-                            Text(L.t("theirMatches")).font(.headline).foregroundStyle(.green)
+                            Text(L.t("theirMatches")).font(.headline).foregroundColor(.green)
                             if favoriteMatches.isEmpty {
                                 Text("لا مباريات لفرقك في هذا اليوم")
-                                    .foregroundStyle(.secondary)
+                                    .foregroundColor(.secondary)
                             }
                             ForEach(favoriteMatches) {
                                 MatchCard(match: $0, favoriteVersion: $favoriteVersion)
@@ -350,14 +350,14 @@ struct MatchCard: View {
         NavigationLink { MatchDetailView(match: match) } label: {
             VStack(spacing: 10) {
                 HStack {
-                    Text(match.league.nameAr).font(.caption).foregroundStyle(.secondary)
+                    Text(match.league.nameAr).font(.caption).foregroundColor(.secondary)
                     Spacer()
                     if match.isLive {
-                        Text("🔴 \(match.clock)").font(.caption.bold()).foregroundStyle(.red)
+                        Text("🔴 \(match.clock)").font(.caption.bold()).foregroundColor(.red)
                     } else if match.isFinished {
-                        Text(L.t("finished")).font(.caption).foregroundStyle(.secondary)
+                        Text(L.t("finished")).font(.caption).foregroundColor(.secondary)
                     } else {
-                        Text(match.kickoffBaghdad).font(.caption.bold()).foregroundStyle(.green)
+                        Text(match.kickoffBaghdad).font(.caption.bold()).foregroundColor(.green)
                     }
                     favoriteButton
                 }
@@ -371,7 +371,7 @@ struct MatchCard: View {
                 }
                 if !match.scorers.isEmpty {
                     Text("⚽ " + match.scorers.joined(separator: "، "))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }
             }
@@ -397,7 +397,7 @@ struct MatchCard: View {
             favoriteVersion += 1
         } label: {
             Image(systemName: isFav ? "star.fill" : "star")
-                .foregroundStyle(isFav ? .yellow : .secondary)
+                .foregroundColor(isFav ? .yellow : .secondary)
         }
         .buttonStyle(.plain)
     }
@@ -405,7 +405,7 @@ struct MatchCard: View {
     private func teamView(name: String, logo: URL?) -> some View {
         VStack(spacing: 6) {
             AsyncImage(url: logo) { $0.resizable().scaledToFit() } placeholder: {
-                Image(systemName: "shield.fill").foregroundStyle(.green)
+                Image(systemName: "shield.fill").foregroundColor(.green)
             }
             .frame(width: 44, height: 44)
             Text(name).font(.subheadline.bold()).multilineTextAlignment(.center)

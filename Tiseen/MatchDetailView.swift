@@ -51,7 +51,7 @@ struct MatchDetailView: View {
                     }
                     infoSection
                     Text("النتائج والمواعيد من بيانات ESPN العامة وتتحدث كل 30 ثانية. المشاهدة عبر القنوات والمنصات الرسمية فقط.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                        .font(.footnote).foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 .padding()
@@ -77,19 +77,19 @@ struct MatchDetailView: View {
     // MARK: رأس المباراة
     private var header: some View {
         VStack(spacing: 10) {
-            Text(match.league.nameAr).font(.headline).foregroundStyle(.green)
+            Text(match.league.nameAr).font(.headline).foregroundColor(.green)
             HStack(alignment: .top) {
                 team(match.homeAr, match.homeLogo)
                 VStack(spacing: 6) {
                     Text(match.state == "pre" && summary == nil ? "ضد" : "\(homeScore) - \(awayScore)")
                         .font(.system(size: 44, weight: .heavy).monospacedDigit())
                     if isLive {
-                        Text("🔴 مباشرة \(clock)").font(.subheadline.bold()).foregroundStyle(.red)
+                        Text("🔴 مباشرة \(clock)").font(.subheadline.bold()).foregroundColor(.red)
                     } else if match.isFinished {
-                        Text("انتهت").font(.subheadline).foregroundStyle(.secondary)
+                        Text("انتهت").font(.subheadline).foregroundColor(.secondary)
                     } else {
                         Text("\(match.dateBaghdad)\n\(match.kickoffBaghdad) بغداد")
-                            .font(.subheadline).foregroundStyle(.secondary)
+                            .font(.subheadline).foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -97,7 +97,7 @@ struct MatchDetailView: View {
             }
             if !match.scorers.isEmpty {
                 Text("⚽ " + match.scorers.joined(separator: "، "))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundColor(.secondary)
                     .multilineTextAlignment(.center)
             }
         }
@@ -108,7 +108,7 @@ struct MatchDetailView: View {
     private func team(_ name: String, _ logo: URL?) -> some View {
         VStack(spacing: 8) {
             AsyncImage(url: logo) { $0.resizable().scaledToFit() } placeholder: {
-                Image(systemName: "shield.fill").font(.largeTitle).foregroundStyle(.green)
+                Image(systemName: "shield.fill").font(.largeTitle).foregroundColor(.green)
             }
             .frame(width: 72, height: 72)
             Text(name).font(.headline).multilineTextAlignment(.center).frame(width: 120)
@@ -130,12 +130,12 @@ struct MatchDetailView: View {
             }
             pitch
             Text("مواقع اللاعبين والكرة محاكاة من التشكيلة وآخر حدث، ليست تتبعاً مباشراً من الملعب.")
-                .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
             if let lines = summary?.commentary, !lines.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("سجل اللعب").font(.headline).foregroundStyle(.green)
+                    Text("سجل اللعب").font(.headline).foregroundColor(.green)
                     ForEach(Array(lines.suffix(15).reversed().enumerated()), id: \.offset) { _, line in
-                        Text(line).font(.caption).foregroundStyle(.secondary)
+                        Text(line).font(.caption).foregroundColor(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
@@ -171,9 +171,9 @@ struct MatchDetailView: View {
                             Circle().fill(dot.isHome ? Color.green : Color.orange)
                                 .frame(width: 22, height: 22)
                                 .overlay(Circle().stroke(Color.white, lineWidth: 1))
-                            Text(dot.jersey).font(.caption2.bold()).foregroundStyle(.black)
+                            Text(dot.jersey).font(.caption2.bold()).foregroundColor(.black)
                         }
-                        Text(dot.shortName).font(.system(size: 8)).foregroundStyle(.white)
+                        Text(dot.shortName).font(.system(size: 8)).foregroundColor(.white)
                             .lineLimit(1).frame(width: 56)
                     }
                     .position(dot.point)
@@ -247,18 +247,18 @@ struct MatchDetailView: View {
                 ForEach(events.reversed()) { event in
                     HStack(alignment: .top, spacing: 10) {
                         Text(event.minute).font(.subheadline.bold().monospacedDigit())
-                            .foregroundStyle(.green).frame(width: 52)
+                            .foregroundColor(.green).frame(width: 52)
                         Text(eventIcon(event))
                         VStack(alignment: .leading, spacing: 2) {
                             Text(event.typeText).bold()
                             if !event.player.isEmpty { Text(event.player).font(.subheadline) }
                             if !event.detail.isEmpty {
-                                Text(event.detail).font(.caption).foregroundStyle(.secondary)
+                                Text(event.detail).font(.caption).foregroundColor(.secondary)
                             }
                         }
                         Spacer()
                         Text(event.teamId == match.homeId ? match.homeAr : match.awayAr)
-                            .font(.caption).foregroundStyle(.secondary)
+                            .font(.caption).foregroundColor(.secondary)
                     }
                     .padding()
                     .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14))
@@ -286,7 +286,7 @@ struct MatchDetailView: View {
                         HStack {
                             Text(lineup.homeAway == "home" || lineup.id == match.homeId
                                  ? match.homeAr : match.awayAr)
-                                .font(.headline).foregroundStyle(.green)
+                                .font(.headline).foregroundColor(.green)
                             Spacer()
                             if !lineup.formation.isEmpty {
                                 Text(lineup.formation).font(.subheadline.bold())
@@ -294,10 +294,10 @@ struct MatchDetailView: View {
                                     .background(Color.green.opacity(0.2), in: Capsule())
                             }
                         }
-                        Text("التشكيلة الأساسية").font(.subheadline.bold()).foregroundStyle(.secondary)
+                        Text("التشكيلة الأساسية").font(.subheadline.bold()).foregroundColor(.secondary)
                         ForEach(lineup.starters) { playerRow($0) }
                         if !lineup.bench.isEmpty {
-                            Text("الاحتياط").font(.subheadline.bold()).foregroundStyle(.secondary)
+                            Text("الاحتياط").font(.subheadline.bold()).foregroundColor(.secondary)
                             ForEach(lineup.bench) { playerRow($0) }
                         }
                     }
@@ -316,7 +316,7 @@ struct MatchDetailView: View {
                 .background(Color.green.opacity(0.18), in: Circle())
             Text(p.name).font(.subheadline)
             Spacer()
-            Text(positionAr(p.position)).font(.caption).foregroundStyle(.secondary)
+            Text(positionAr(p.position)).font(.caption).foregroundColor(.secondary)
         }
     }
 
@@ -338,16 +338,16 @@ struct MatchDetailView: View {
                 emptyText("الإحصائيات تظهر بعد انطلاق المباراة: الاستحواذ والتسديدات والركنيات وغيرها.")
             } else {
                 HStack {
-                    Text(match.homeAr).bold().foregroundStyle(.green)
+                    Text(match.homeAr).bold().foregroundColor(.green)
                     Spacer()
-                    Text(match.awayAr).bold().foregroundStyle(.orange)
+                    Text(match.awayAr).bold().foregroundColor(.orange)
                 }
                 ForEach(stats) { stat in
                     VStack(spacing: 4) {
                         HStack {
                             Text(stat.homeValue).bold().monospacedDigit()
                             Spacer()
-                            Text(stat.labelAr).font(.subheadline).foregroundStyle(.secondary)
+                            Text(stat.labelAr).font(.subheadline).foregroundColor(.secondary)
                             Spacer()
                             Text(stat.awayValue).bold().monospacedDigit()
                         }
@@ -375,13 +375,13 @@ struct MatchDetailView: View {
             if games.isEmpty {
                 emptyText("لا مواجهات سابقة مسجلة بين الفريقين في بيانات ESPN.")
             } else {
-                Text("آخر المواجهات").font(.headline).foregroundStyle(.green)
+                Text("آخر المواجهات").font(.headline).foregroundColor(.green)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 ForEach(games) { game in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("\(game.homeName) × \(game.awayName)").font(.subheadline.bold())
-                            Text(game.dateText).font(.caption).foregroundStyle(.secondary)
+                            Text(game.dateText).font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
                         Text(game.scoreText).font(.headline.monospacedDigit())
@@ -412,8 +412,8 @@ struct MatchDetailView: View {
 
     private func infoRow(icon: String, title: String, value: String) -> some View {
         HStack {
-            Image(systemName: icon).foregroundStyle(.green)
-            Text(title).foregroundStyle(.secondary)
+            Image(systemName: icon).foregroundColor(.green)
+            Text(title).foregroundColor(.secondary)
             Spacer()
             Text(value).bold().multilineTextAlignment(.trailing)
         }
@@ -422,7 +422,7 @@ struct MatchDetailView: View {
     }
 
     private func emptyText(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        Text(text).foregroundColor(.secondary).multilineTextAlignment(.center)
             .padding(.vertical, 30)
     }
 }
