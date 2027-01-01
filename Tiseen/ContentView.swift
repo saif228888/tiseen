@@ -261,7 +261,7 @@ struct StandingsTab: View {
     private func standingRow(_ row: StandingRow) -> some View {
         HStack(spacing: 4) {
             Text("\(row.rank)").frame(width: 26)
-                .foregroundColor(row.rank <= 4 ? .green : .primary).bold()
+                .bold().foregroundColor(row.rank <= 4 ? .green : .primary)
             AsyncImage(url: row.logo) { $0.resizable().scaledToFit() } placeholder: {
                 Image(systemName: "shield.fill").foregroundColor(.green)
             }
@@ -272,7 +272,7 @@ struct StandingsTab: View {
             Text(row.draws).frame(width: 26)
             Text(row.losses).frame(width: 26)
             Text(row.goalDiff).frame(width: 36)
-            Text(row.points).frame(width: 42).bold().foregroundColor(.green)
+            Text(row.points).bold().frame(width: 42).foregroundColor(.green)
         }
         .font(.subheadline.monospacedDigit())
         .padding(.vertical, 7)
